@@ -1,9 +1,7 @@
 package grep
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,29 +15,17 @@ import (
 
 func fixture(t testing.TB) *Index {
 	t.Helper()
-	x, err := openIndex(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { x.db.Close() })
-	if err := x.addPane(t.Context(), Pane{BlockID: "one", Session: "build", Title: "café"}, "alpha\nbeta gamma\nother\nalpha"); err != nil {
-		t.Fatal(err)
-	}
-	if err := x.addPane(t.Context(), Pane{BlockID: "two", Session: "production"}, "beta gamma"); err != nil {
-		t.Fatal(err)
-	}
+	x := &Index{}
+	x.addPane(Pane{BlockID: "one", Session: "build", Title: "café"}, "alpha\nbeta gamma\nother\nalpha", nil)
+	x.addPane(Pane{BlockID: "two", Session: "production"}, "beta gamma", nil)
 	return x
 }
 
 func TestSearch(t *testing.T) {
 	x := fixture(t)
 	ctx := t.Context()
-	if err := x.add(ctx, 0, "said", "asked"); err != nil {
-		t.Fatal(err)
-	}
-	if err := x.add(ctx, 0, "context", "tool reply"); err != nil {
-		t.Fatal(err)
-	}
+	x.panes[0].said = prepare("said", "asked", nil)
+	x.panes[0].tools = prepare("context", "tool reply", nil)
 	for _, tc := range []struct {
 		q           Query
 		panes, hits int
@@ -84,7 +70,7 @@ func TestProviderRollback(t *testing.T) {
 		if err := os.WriteFile(bin, []byte(body), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := x.enrich(t.Context(), bin, ids); (err != nil) != bad {
+		if err := x.enrich(t.Context(), bin, ids, nil); (err != nil) != bad {
 			t.Fatal(err)
 		}
 		r, err := x.search(t.Context(), Query{Text: "reply"}, 0)
@@ -135,28 +121,5 @@ func TestFocusScratchResult(t *testing.T) {
 	}
 	if err := focus(t.Context(), rows[0].Pane, ""); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func BenchmarkQuery(b *testing.B) {
-	x, err := openIndex(context.Background())
-	if err != nil {
-		b.Fatal(err)
-	}
-	defer x.db.Close()
-	for i := 0; i < 52; i++ {
-		s := strings.Repeat(fmt.Sprintf("build %d completed at noon in /tmp/work/server with status ok\n", i), 2000)
-		if i%4 == 0 {
-			s += "needle"
-		}
-		if err := x.addPane(b.Context(), Pane{Tab: i}, s); err != nil {
-			b.Fatal(err)
-		}
-	}
-	for b.Loop() {
-		r, err := x.search(b.Context(), Query{Text: "needle"}, 8)
-		if err != nil || len(r) != 13 {
-			b.Fatal(err)
-		}
 	}
 }

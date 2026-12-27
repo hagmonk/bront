@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,19 +19,48 @@ type picker struct {
 	index              *Index
 	q                  Query
 	seq                int
-	waiting, refresh   bool
+	opts               options
+	scanMu             sync.Mutex
+	waiting, loading   bool
 	results            []Result
 	selected           *Pane
 	pos, width, height int
-	failure            error
+	failure, loadErr   error
 }
+
+type captured struct {
+	index *Index
+	err   error
+}
+
 type matches struct {
 	seq  int
 	rows []Result
 	err  error
 }
 
+func (p *picker) reload() tea.Cmd {
+	if p.loading {
+		return nil
+	}
+	if p.cancel != nil {
+		p.cancel()
+	}
+	p.seq++
+	p.loading, p.waiting = true, true
+	p.results, p.failure = nil, nil
+	p.pos = 0
+	ctx, o, previous := p.ctx, p.opts, p.index
+	return func() tea.Msg {
+		x, err := load(ctx, o, previous)
+		return captured{x, err}
+	}
+}
+
 func (p *picker) query() tea.Cmd {
+	if p.loading {
+		return nil
+	}
 	if p.cancel != nil {
 		p.cancel()
 	}
@@ -38,17 +68,35 @@ func (p *picker) query() tea.Cmd {
 	p.cancel = cancel
 	p.waiting = true
 	p.seq++
-	seq, q := p.seq, p.q
+	seq, q, index := p.seq, p.q, p.index
 	return func() tea.Msg {
-		rows, err := p.index.search(ctx, q, 8)
+		// Even during rapid input, at most one worker pool runs at once.
+		p.scanMu.Lock()
+		defer p.scanMu.Unlock()
+		rows, err := index.search(ctx, q, 8)
 		return matches{seq, rows, err}
 	}
 }
-func (p *picker) Init() tea.Cmd { return p.query() }
+
+func (p *picker) Init() tea.Cmd {
+	if p.index == nil {
+		return p.reload()
+	}
+	return p.query()
+}
+
 func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		p.width, p.height = m.Width, m.Height
+	case captured:
+		if m.err != nil {
+			p.loadErr = m.err
+			return p, tea.Quit
+		}
+		p.loading = false
+		p.index = m.index
+		return p, p.query()
 	case matches:
 		if m.seq == p.seq {
 			p.waiting = false
@@ -73,8 +121,7 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "down", "ctrl+n":
 			p.pos = max(0, min(len(p.results)-1, p.pos+1))
 		case "ctrl+r":
-			p.refresh = true
-			return p, tea.Quit
+			return p, p.reload()
 		case "ctrl+s":
 			p.q.Said = !p.q.Said
 			return p, p.query()
@@ -94,17 +141,21 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	return p, nil
 }
+
 func (p *picker) View() tea.View {
 	width := max(1, p.width-1)
 	clip := func(s string) string { return ansi.Truncate(plain(s), width, "…") }
-	status := fmt.Sprintf("%d/%d panes", len(p.results), len(p.index.panes))
-	if p.waiting {
-		status = "Searching…"
+	status := "Reading panes…"
+	if !p.loading && p.index != nil {
+		status = fmt.Sprintf("%d/%d panes", len(p.results), len(p.index.panes))
+		if p.waiting {
+			status = "Searching…"
+		}
 	}
 	if p.q.Said {
 		status += " · tool context hidden"
 	}
-	if len(p.index.problems) > 0 {
+	if !p.loading && p.index != nil && len(p.index.problems) > 0 {
 		status += " · incomplete: " + p.index.problems[0]
 	}
 	if p.failure != nil {
@@ -138,27 +189,15 @@ func (p *picker) View() tea.View {
 }
 
 func pick(ctx context.Context, o options) error {
-	for {
-		x, err := load(ctx, o)
-		if err != nil {
-			return err
-		}
-		p := &picker{ctx: ctx, index: x, q: o.q, width: 80, height: 24}
-		_, err = tea.NewProgram(p, tea.WithContext(ctx)).Run()
-		if p.cancel != nil {
-			p.cancel()
-		}
-		x.db.Close()
-		if err != nil {
-			return err
-		}
-		if p.refresh {
-			o.q = p.q
-			continue
-		}
-		if p.selected == nil {
-			return nil
-		}
-		return focus(ctx, *p.selected, o.client)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	p := &picker{ctx: ctx, opts: o, q: o.q, width: 80, height: 24}
+	_, err := tea.NewProgram(p, tea.WithContext(ctx)).Run()
+	if err != nil {
+		return err
 	}
+	if p.selected == nil {
+		return p.loadErr
+	}
+	return focus(ctx, *p.selected, o.client)
 }

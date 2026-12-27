@@ -23,7 +23,7 @@ func rex(ctx context.Context, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, "rex", append([]string{"--autostart=false"}, args...)...)
 }
 
-// Decode incrementally so that large scrollbacks need not coexist in Go memory.
+// Stream one pane at a time to avoid buffering the entire JSON response.
 func stream(cmd *exec.Cmd, read func(*json.Decoder) error) error {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -49,13 +49,11 @@ func stream(cmd *exec.Cmd, read func(*json.Decoder) error) error {
 	return nil
 }
 
-func load(parent context.Context, opts options) (*Index, error) {
+func load(parent context.Context, opts options, previous *Index) (*Index, error) {
 	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
 	defer cancel()
-	x, err := openIndex(ctx)
-	if err != nil {
-		return nil, err
-	}
+	x := &Index{}
+	old := previous.byBlock()
 	filter := map[string]string{}
 	if opts.session != "" {
 		filter["session"] = opts.session
@@ -66,29 +64,10 @@ func load(parent context.Context, opts options) (*Index, error) {
 	args, _ := json.Marshal(filter)
 	cmd := rex(ctx, "do", "-", "--args", string(args))
 	cmd.Stdin = strings.NewReader(capture)
-	err = stream(cmd, func(d *json.Decoder) error {
-		for {
-			var p struct {
-				Pane
-				Screen, Error string
-			}
-			if err := d.Decode(&p); errors.Is(err, io.EOF) {
-				return nil
-			} else if err != nil {
-				return err
-			}
-			if p.Error != "" {
-				x.problems = append(x.problems, p.SessionID+" "+p.BlockID+" "+p.Error)
-			}
-			if p.BlockID != "" {
-				if err := x.addPane(ctx, p.Pane, p.Screen); err != nil {
-					return err
-				}
-			}
-		}
+	err := stream(cmd, func(d *json.Decoder) error {
+		return x.decodePanes(d, old)
 	})
 	if err != nil {
-		x.db.Close()
 		return nil, fmt.Errorf("capture terminals: %w", err)
 	}
 	if opts.provider != "" {
@@ -96,11 +75,42 @@ func load(parent context.Context, opts options) (*Index, error) {
 		if err != nil {
 			x.problems = append(x.problems, "conversation identification: "+err.Error())
 		}
-		if err := x.enrich(ctx, opts.provider, ids); err != nil {
+		if err := x.enrich(ctx, opts.provider, ids, old); err != nil {
 			x.problems = append(x.problems, "conversation provider: "+err.Error())
 		}
 	}
 	return x, nil
+}
+
+func (x *Index) decodePanes(d *json.Decoder, old map[string]*indexedPane) error {
+	for {
+		var p struct {
+			Pane
+			Screen, Error string
+		}
+		if err := d.Decode(&p); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if p.Error != "" {
+			x.problems = append(x.problems, p.SessionID+" "+p.BlockID+" "+p.Error)
+		}
+		if p.BlockID != "" {
+			x.addPane(p.Pane, p.Screen, old[p.BlockID])
+		}
+	}
+}
+
+func (x *Index) byBlock() map[string]*indexedPane {
+	if x == nil {
+		return nil
+	}
+	old := make(map[string]*indexedPane, len(x.panes))
+	for i := range x.panes {
+		old[x.panes[i].BlockID] = &x.panes[i]
+	}
+	return old
 }
 
 type ref struct {
@@ -111,7 +121,7 @@ type ref struct {
 
 // An optional local provider owns transcript decoding. Reject data that does
 // not match a requested live conversation. No provider receives terminal text.
-func (x *Index) enrich(ctx context.Context, binary string, ids map[string]recovery.Identity) error {
+func (x *Index) enrich(ctx context.Context, binary string, ids map[string]recovery.Identity, old map[string]*indexedPane) error {
 	var request bytes.Buffer
 	byRef := map[ref]int{}
 	for i, p := range x.panes {
@@ -130,12 +140,10 @@ func (x *Index) enrich(ctx context.Context, binary string, ids map[string]recove
 	}
 	cmd := exec.CommandContext(ctx, binary)
 	cmd.Stdin = &request
-	tx, err := x.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	err = stream(cmd, func(d *json.Decoder) error {
+	// Stage the complete batch. A duplicate, missing response or nonzero
+	// exit must never publish a partial set of conversations.
+	staged := make([]struct{ said, tools *source }, len(x.panes))
+	err := stream(cmd, func(d *json.Decoder) error {
 		for {
 			var item struct {
 				ref
@@ -151,13 +159,12 @@ func (x *Index) enrich(ctx context.Context, binary string, ids map[string]recove
 				return errors.New("unexpected pane or conversation")
 			}
 			delete(byRef, item.ref)
-			for _, part := range []struct{ name, text string }{{"said", item.Said}, {"context", item.Context}} {
-				if part.text != "" {
-					if _, err := tx.ExecContext(ctx, "INSERT INTO parts VALUES(?,?,?,?)", n, part.name, part.text, strings.ToLower(part.text)); err != nil {
-						return err
-					}
-				}
+			prev := old[item.Block]
+			if prev == nil {
+				prev = &indexedPane{}
 			}
+			staged[n].said = prepare("said", item.Said, prev.said)
+			staged[n].tools = prepare("context", item.Context, prev.tools)
 		}
 	})
 	if err != nil {
@@ -166,7 +173,14 @@ func (x *Index) enrich(ctx context.Context, binary string, ids map[string]recove
 	if len(byRef) > 0 {
 		return fmt.Errorf("missing %d conversations", len(byRef))
 	}
-	return tx.Commit()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for i, p := range staged {
+		x.panes[i].said = p.said
+		x.panes[i].tools = p.tools
+	}
+	return nil
 }
 
 func focus(ctx context.Context, p Pane, client string) error {

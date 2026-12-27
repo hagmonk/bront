@@ -56,20 +56,19 @@ func Run(ctx context.Context, args []string) error {
 		o.q.Words = !o.q.Regex
 		return pick(ctx, o)
 	}
-	x, err := load(ctx, o)
+	x, err := load(ctx, o, nil)
 	if err != nil {
 		return err
 	}
-	defer x.db.Close()
-	results, err := x.search(ctx, o.q, 0)
-	if err != nil {
-		return err
-	}
+	limit := 0
 	if o.panes {
-		for i := range results {
-			results[i].Hits = nil
-		}
+		limit = -1
 	}
+	results, err := x.search(ctx, o.q, limit)
+	if err != nil {
+		return err
+	}
+
 	if o.json {
 		if err := json.NewEncoder(os.Stdout).Encode(results); err != nil {
 			return err

@@ -12,7 +12,7 @@ Each invocation takes a fresh snapshot of placed terminal panes on the selected 
 
 The default query is a case-insensitive literal. With `--words`, every term must occur in the same **pane**. Different terms can match different lines or sources. Single or double quotes group a phrase. Regex mode uses Go's regular expression syntax. CLI exit codes are 0 for matches, 1 for none, and 2 for errors including partial searches.
 
-The interactive picker uses word mode unless given `--regex`. Type to filter, use arrows to choose, Enter to jump and Esc to cancel. Ctrl+R captures a new snapshot. Ctrl+S toggles tool context from a provider. The picker previews up to eight matching lines per pane. Use the CLI for complete output. The Rex action passes the originating client ID. On the command line use `--client ID` when the correct client is ambiguous.
+The interactive picker uses word mode unless given `--regex`. Type to filter, use arrows to choose, Enter to jump and Esc to cancel. Ctrl+R rereads all selected panes and reuses the index for unchanged text. Typing during capture updates the pending query. A new query cancels the previous search. Enter is disabled until the current results are ready. Ctrl+S toggles tool context from a provider. The picker previews up to eight matching lines per pane. Use the CLI for complete output. The Rex action passes the originating client ID. On the command line use `--client ID` when the correct client is ambiguous.
 
 ## Optional conversation provider
 
@@ -32,4 +32,4 @@ Return one object per request in any order on stdout, then exit successfully. Re
 
 Missing, duplicate or unexpected identities and failed commands invalidate the provider batch. Screen results remain available with an incomplete-search warning. `--said` excludes provider context. It cannot remove tool text already visible in the terminal.
 
-The database lives in memory for one invocation. Scrollback, provider content and CLI JSON can include sensitive information. Bront never sends screen text to the provider. The provider runs with the user's permissions and controls its own storage.
+The search snapshot lives in memory for one invocation. Scrollback, provider content and CLI JSON can include sensitive information. Bront never sends screen text to the provider. The provider runs with the user's permissions and controls its own storage.

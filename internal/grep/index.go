@@ -3,13 +3,13 @@ package grep
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"regexp"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode"
-
-	_ "modernc.org/sqlite"
 )
 
 type Pane struct {
@@ -28,39 +28,72 @@ func (p Pane) Header() string {
 	return fmt.Sprintf("%s · %d %s · %s %s %s", p.Session, p.Tab, p.Window, p.Label, p.Title, p.Cwd)
 }
 
+// A published snapshot is immutable. A refresh can share unchanged sources
+// with an in-flight search, even when panes move or are reordered.
 type Index struct {
-	db       *sql.DB
-	panes    []Pane
+	panes    []indexedPane
 	problems []string
 }
 
-func openIndex(ctx context.Context) (*Index, error) {
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	if _, err = db.ExecContext(ctx, `PRAGMA temp_store=MEMORY;
- CREATE TABLE parts (pane INTEGER, source TEXT, body TEXT, folded TEXT)`); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return &Index{db: db}, nil
+type indexedPane struct {
+	Pane
+	header, screen, said, tools *source
 }
-func (x *Index) add(ctx context.Context, n int, source, body string) error {
+
+type source struct {
+	name        string
+	raw, folded lines
+}
+
+type lines struct {
+	text string
+	// Final sentinel accounts for the implicit newline after the last line.
+	starts []int
+}
+
+func split(text string) lines {
+	starts := make([]int, 1, strings.Count(text, "\n")+2)
+	for pos := 0; ; {
+		next := strings.IndexByte(text[pos:], '\n')
+		if next < 0 {
+			break
+		}
+		pos += next + 1
+		starts = append(starts, pos)
+	}
+	return lines{text, append(starts, len(text)+1)}
+}
+
+func (l lines) span(first, last int) string {
+	return l.text[l.starts[first] : l.starts[last+1]-1]
+}
+
+func prepare(name, body string, prev *source) *source {
 	if body == "" {
 		return nil
 	}
-	_, err := x.db.ExecContext(ctx, "INSERT INTO parts VALUES(?,?,?,?)", n, source, body, strings.ToLower(body))
-	return err
-}
-func (x *Index) addPane(ctx context.Context, p Pane, screen string) error {
-	n := len(x.panes)
-	x.panes = append(x.panes, p)
-	if err := x.add(ctx, n, "header", p.Header()); err != nil {
-		return err
+	if prev != nil && prev.raw.text == body {
+		return prev
 	}
-	return x.add(ctx, n, "screen", screen)
+	raw := split(body)
+	folded := raw
+	// Unicode lowercasing can change byte lengths, even when the total
+	// length stays the same. Keep original offsets for unmodified previews.
+	if lower := strings.ToLower(body); lower != body {
+		folded = split(lower)
+	}
+	return &source{name, raw, folded}
+}
+
+func (x *Index) addPane(p Pane, screen string, previous *indexedPane) {
+	if previous == nil {
+		previous = &indexedPane{}
+	}
+	x.panes = append(x.panes, indexedPane{
+		Pane:   p,
+		header: prepare("header", p.Header(), previous.header),
+		screen: prepare("screen", screen, previous.screen),
+	})
 }
 
 type Query struct {
@@ -68,11 +101,13 @@ type Query struct {
 	Words, Regex, Sensitive, Said bool
 	Context                       int
 }
+
 type Hit struct {
 	Source string `json:"source"`
 	Line   int    `json:"line"`
 	Text   string `json:"text"`
 }
+
 type Result struct {
 	Pane
 	Count int   `json:"count"`
@@ -107,114 +142,129 @@ func terms(s string) []string {
 	return words
 }
 
-// A term can occur in the title and another in scrollback or the live
-// conversation. SQL discards unrelated sources before line matching.
+// Query state shared by workers is read-only. Each pane tracks its own
+// word matches across sources and contributes at most one result.
+type matcher struct {
+	Query
+	words   []string
+	pattern *regexp.Regexp
+	limit   int // zero returns all hits, negative counts only
+}
+
 func (x *Index) search(ctx context.Context, q Query, limit int) ([]Result, error) {
-	words := []string{q.Text}
-	if q.Words {
-		words = terms(q.Text)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	if q.Text == "" || len(words) == 0 {
-		results := make([]Result, len(x.panes))
-		for i, p := range x.panes {
-			results[i].Pane = p
-		}
-		return results, nil
-	}
-	var pattern *regexp.Regexp
-	var err error
-	if q.Regex {
+	m := matcher{Query: q, limit: limit}
+	switch {
+	case q.Text == "":
+	case q.Regex:
 		re := q.Text
 		if !q.Sensitive {
 			re = "(?i)" + re
 		}
-		pattern, err = regexp.Compile(re)
+		var err error
+		m.pattern, err = regexp.Compile(re)
 		if err != nil {
 			return nil, err
 		}
+	case q.Words:
+		m.words = terms(q.Text)
+	default:
+		m.words = []string{q.Text}
 	}
-	stmt := "SELECT pane,source,body FROM parts WHERE 1=1"
-	if q.Said {
-		stmt += " AND source <> 'context'"
-	}
-	var args []any
-	if pattern == nil {
-		var filters []string
-		for i, w := range words {
-			col := "body"
-			if !q.Sensitive {
-				col = "folded"
-				words[i] = strings.ToLower(w)
-			}
-			filters = append(filters, "instr("+col+",?)>0")
-			args = append(args, words[i])
+	if !q.Sensitive {
+		for i, w := range m.words {
+			m.words[i] = strings.ToLower(w)
 		}
-		stmt += " AND (" + strings.Join(filters, " OR ") + ")"
 	}
-	rows, err := x.db.QueryContext(ctx, stmt+" ORDER BY rowid", args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	results := make([]Result, len(x.panes))
-	seen := make([][]bool, len(results))
-	for rows.Next() {
-		var n int
-		var src, body string
-		if err := rows.Scan(&n, &src, &body); err != nil {
-			return nil, err
+	if len(m.words) == 0 && m.pattern == nil {
+		for i, p := range x.panes {
+			results[i].Pane = p.Pane
 		}
-		r := &results[n]
-		if seen[n] == nil {
-			seen[n] = make([]bool, len(words))
-			r.Pane = x.panes[n]
-		}
-		lines := strings.Split(body, "\n")
-		for i, line := range lines {
-			if i%256 == 0 && ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			match := false
-			if pattern != nil {
-				match = pattern.MatchString(line)
-				if match {
-					seen[n][0] = true
-				}
-			} else {
-				candidate := line
-				if !q.Sensitive {
-					candidate = strings.ToLower(line)
-				}
-				for j, w := range words {
-					if strings.Contains(candidate, w) {
-						seen[n][j] = true
-						match = true
-					}
-				}
-			}
-			if !match {
-				continue
-			}
-			r.Count++
-			if limit > 0 && len(r.Hits) >= limit {
-				continue
-			}
-			before, after := min(q.Context, i), min(q.Context, len(lines)-i-1)
-			r.Hits = append(r.Hits, Hit{src, i + 1, strings.Join(lines[i-before:i+after+1], "\n")})
-		}
+		return results, ctx.Err()
 	}
-	if err := rows.Err(); err != nil {
+
+	// Store by capture position, independent of worker completion order.
+	scan(ctx, len(x.panes), func(i int) {
+		results[i] = m.match(ctx, &x.panes[i])
+	})
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	out := []Result{}
-	for i, r := range results {
-		all := r.Count > 0
-		for _, ok := range seen[i] {
-			all = all && ok
-		}
-		if all {
+	out := results[:0]
+	for _, r := range results {
+		if r.Count > 0 {
 			out = append(out, r)
 		}
 	}
+	clear(results[len(out):])
 	return out, nil
+}
+
+// Claim one pane at a time so a single large pane does not stall work
+// already assigned to the same worker.
+func scan(ctx context.Context, n int, visit func(int)) {
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(4, runtime.GOMAXPROCS(0), n) {
+		wg.Go(func() {
+			for ctx.Err() == nil {
+				i := int(next.Add(1)) - 1
+				if i >= n {
+					return
+				}
+				visit(i)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func (m *matcher) match(ctx context.Context, p *indexedPane) Result {
+	r := Result{Pane: p.Pane}
+	seen := make([]bool, len(m.words))
+	for _, s := range [...]*source{p.header, p.screen, p.said, p.tools} {
+		if s == nil || m.Said && s == p.tools {
+			continue
+		}
+		l := s.raw
+		if !m.Sensitive && m.pattern == nil {
+			l = s.folded
+		}
+		last := len(l.starts) - 2
+		for i := 0; i <= last; i++ {
+			if i%128 == 0 && ctx.Err() != nil {
+				return Result{}
+			}
+			line := l.span(i, i)
+			matched := false
+			if m.pattern != nil {
+				matched = m.pattern.MatchString(line)
+			} else {
+				for j, w := range m.words {
+					if strings.Contains(line, w) {
+						seen[j] = true
+						matched = true
+					}
+				}
+			}
+			if !matched {
+				continue
+			}
+			r.Count++
+			if m.limit < 0 || m.limit > 0 && len(r.Hits) >= m.limit {
+				continue
+			}
+			first, end := i-min(m.Context, i), i+min(m.Context, last-i)
+			r.Hits = append(r.Hits, Hit{s.name, i + 1, s.raw.span(first, end)})
+		}
+	}
+	for _, ok := range seen {
+		if !ok {
+			return Result{}
+		}
+	}
+	return r
 }
