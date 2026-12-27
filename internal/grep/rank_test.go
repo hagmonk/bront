@@ -112,17 +112,17 @@ func TestPickerLayoutAndSort(t *testing.T) {
 				t.Fatalf("%v: line width %d: %q", size, ansi.StringWidth(line), line)
 			}
 		}
-		if p.width >= 80 && (!strings.Contains(view, mark+"KiCad") || !strings.Contains(view, "Ranked by") || !strings.Contains(view, "2/2 panes")) {
+		if p.width >= 80 && (!strings.Contains(view, mark+"KiCad") || !strings.Contains(view, underline+"Relevance") || !strings.Contains(view, "2/2 panes")) {
 			t.Fatal(ansi.Strip(view))
 		}
 	}
 	p.width, p.height = 150, 36
-	p.Update(tea.KeyPressMsg{Code: tea.KeyRight})
-	if p.preview != 1 || !strings.Contains(p.View().Content, "before") {
+	p.Update(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	if p.reader.pos != 1 || !strings.Contains(p.View().Content, "before") {
 		t.Fatal(ansi.Strip(p.View().Content))
 	}
 	p.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
-	if p.results[0].BlockID != "two" || p.preview != 0 {
+	if p.results[0].BlockID != "two" || p.reader.count() != 30 {
 		t.Fatal(p.results)
 	}
 	p.Update(tea.KeyPressMsg{Code: tea.KeyEnter})

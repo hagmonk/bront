@@ -2,32 +2,36 @@ package grep
 
 import (
 	"context"
+	"os"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/clipperhouse/uax29/v2/graphemes"
 )
 
 // Only the newest query can replace the displayed results. Enter is disabled
 // until results correspond to the visible query.
 type picker struct {
-	ctx                context.Context
-	cancel             context.CancelFunc
-	index              *Index
-	q                  Query
-	seq                int
-	opts               options
-	scanMu             sync.Mutex
-	waiting, loading   bool
-	results            []Result
-	matcher            *matcher
-	elapsed            time.Duration
-	byCount            bool
-	preview            int
-	selected           *Pane
-	pos, width, height int
-	failure, loadErr   error
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	index               *Index
+	q                   Query
+	seq                 int
+	opts                options
+	scanMu              sync.Mutex
+	waiting, loading    bool
+	results             []Result
+	matcher             *matcher
+	elapsed             time.Duration
+	byCount             bool
+	cursor              int
+	reader              reading
+	help, compact, only bool
+	watchErr            error
+	selected            *Pane
+	pos, width, height  int
+	failure, loadErr    error
 }
 
 type captured struct {
@@ -53,6 +57,7 @@ func (p *picker) reload() tea.Cmd {
 	p.seq++
 	p.loading, p.waiting = true, true
 	p.results, p.failure = nil, nil
+	p.reader = reading{}
 	p.pos = 0
 	ctx, o, previous := p.ctx, p.opts, p.index
 	return func() tea.Msg {
@@ -83,15 +88,64 @@ func (p *picker) query() tea.Cmd {
 	}
 }
 
+type focusEnded struct{ err error }
+
 func (p *picker) Init() tea.Cmd {
-	if p.index == nil {
-		return p.reload()
+	p.cursor = len(p.q.Text)
+	if p.index != nil {
+		return p.query()
+	}
+	load := p.reload()
+	if !p.opts.dismiss {
+		return load
+	}
+	ctx, session, block := p.ctx, p.opts.origin, os.Getenv("REX_BLOCK")
+	return tea.Batch(load, func() tea.Msg { return focusEnded{watchFocus(ctx, session, block)} })
+}
+
+// Keep a byte offset on a grapheme boundary. This treats combining marks
+// and emoji sequences as a single editable character.
+func boundary(text string, at, direction int) int {
+	it := graphemes.FromString(text)
+	for it.Next() {
+		if direction < 0 && it.End() >= at {
+			return it.Start()
+		}
+		if direction > 0 && it.End() > at {
+			return it.End()
+		}
+	}
+	if direction < 0 {
+		return 0
+	}
+	return len(text)
+}
+
+func (p *picker) replace(start, end int, insert string) tea.Cmd {
+	insert = plain(insert)
+	p.q.Text = p.q.Text[:start] + insert + p.q.Text[end:]
+	p.cursor = start + len(insert)
+	if p.cursor > 0 && p.cursor < len(p.q.Text) {
+		p.cursor = boundary(p.q.Text, p.cursor-1, 1)
 	}
 	return p.query()
 }
 
+func (p *picker) selectRow(pos int) {
+	p.pos = max(0, min(len(p.results)-1, pos))
+	p.reader = reading{}
+	if len(p.results) > 0 && p.results[p.pos].rank != nil {
+		p.reader = p.matcher.read(p.results[p.pos])
+	}
+}
+
 func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
+	case focusEnded:
+		if m.err == nil {
+			return p, tea.Quit
+		}
+		p.watchErr = m.err
 	case tea.WindowSizeMsg:
 		p.width, p.height = m.Width, m.Height
 	case captured:
@@ -109,15 +163,23 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if p.byCount {
 				order(p.results, true)
 			}
-			p.preview = 0
 			p.failure = m.err
-			p.pos = 0
+			p.selectRow(0)
 		}
 	case tea.PasteMsg:
-		p.q.Text += plain(m.Content)
-		return p, p.query()
+		if !p.help {
+			return p, p.replace(p.cursor, p.cursor, m.Content)
+		}
 	case tea.KeyPressMsg:
-		switch m.String() {
+		key := m.String()
+		if key == "f1" || key == "ctrl+/" || p.help && key == "esc" {
+			p.help = !p.help
+			return p, nil
+		}
+		if p.help && key != "ctrl+c" {
+			return p, nil
+		}
+		switch key {
 		case "esc", "ctrl+c":
 			return p, tea.Quit
 		case "enter":
@@ -125,25 +187,42 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				p.selected = &p.results[p.pos].Pane
 				return p, tea.Quit
 			}
-		case "up", "ctrl+p":
-			p.pos = max(0, p.pos-1)
-			p.preview = 0
-		case "down", "ctrl+n":
-			p.pos = max(0, min(len(p.results)-1, p.pos+1))
-			p.preview = 0
-		case "tab", "right", "shift+tab", "left":
-			if !p.waiting && len(p.results) > 0 && p.results[p.pos].rank != nil {
-				n := len(p.results[p.pos].rank.hits)
+		case "up", "down":
+			if !p.waiting {
 				step := 1
-				if m.String() == "left" || m.String() == "shift+tab" {
+				if key == "up" {
 					step = -1
 				}
-				p.preview = (p.preview + n + step) % n
+				p.selectRow(p.pos + step)
 			}
+		case "tab", "shift+tab":
+			return p, nil
+		case "left":
+			p.cursor = boundary(p.q.Text, p.cursor, -1)
+		case "right":
+			p.cursor = boundary(p.q.Text, p.cursor, 1)
+		case "home", "ctrl+a":
+			p.cursor = 0
+		case "end", "ctrl+e":
+			p.cursor = len(p.q.Text)
+		case "ctrl+n", "f3":
+			if !p.waiting {
+				p.reader.step(1)
+			}
+		case "ctrl+p", "shift+f3":
+			if !p.waiting {
+				p.reader.step(-1)
+			}
+		case "ctrl+o":
+			p.only = !p.only
+		case "ctrl+l":
+			p.compact = !p.compact
 		case "ctrl+t":
 			p.byCount = !p.byCount
-			order(p.results, p.byCount)
-			p.pos, p.preview = 0, 0
+			if !p.waiting {
+				order(p.results, p.byCount)
+				p.selectRow(0)
+			}
 		case "ctrl+r":
 			return p, p.reload()
 		case "ctrl+s":
@@ -153,16 +232,18 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.q.Said = !p.q.Said
 			return p, p.query()
 		case "backspace", "ctrl+h":
-			_, n := utf8.DecodeLastRuneInString(p.q.Text)
-			p.q.Text = p.q.Text[:len(p.q.Text)-n]
-			return p, p.query()
+			if p.cursor > 0 {
+				return p, p.replace(boundary(p.q.Text, p.cursor, -1), p.cursor, "")
+			}
+		case "delete":
+			if p.cursor < len(p.q.Text) {
+				return p, p.replace(p.cursor, boundary(p.q.Text, p.cursor, 1), "")
+			}
 		case "ctrl+u":
-			p.q.Text = ""
-			return p, p.query()
+			return p, p.replace(0, len(p.q.Text), "")
 		default:
 			if m.Text != "" {
-				p.q.Text += plain(m.Text)
-				return p, p.query()
+				return p, p.replace(p.cursor, p.cursor, m.Text)
 			}
 		}
 	}

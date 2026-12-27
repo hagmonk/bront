@@ -9,7 +9,7 @@ return function(opts)
         kinds = {"block"}, queries = {bid}, scope = {session = sid},
       }))
       local target = assert(r.results[1].target, "Source pane closed")
-      local command = {opts.binary, "grep", "--pick"}
+      local command = {opts.binary, "grep", "--pick", "--dismiss-on-blur", "--origin-session", sid}
       if ctx.client_id then
         table.insert(command, "--client")
         table.insert(command, ctx.client_id)
@@ -23,7 +23,10 @@ return function(opts)
         bounds = {0.08, 0.06, 0.84, 0.88},
         layout = rex.layout.block{
           flavor = "com.superlogical.terminal.shell", label = "Bront search",
-          options = {shell = "none", command = command},
+          -- A click during initial capture can end the picker immediately.
+          -- Even that short-lived terminal must leave no empty overlay.
+          options = {shell = "none", command = command,
+                     exit = {on_completion = true, quick_exit_threshold_ms = 0}},
         }
       })
     end

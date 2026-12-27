@@ -14,9 +14,18 @@ cleanup() {
 trap cleanup EXIT
 go build -o "$tmp/bront" ./cmd/bront
 "$tmp/bront" lua > "$tmp/bront.lua"
+# The picker itself runs inside the scratch server. Pin its child CLI to
+# this same socket even when Rex supplies a minimal launch environment.
+cat > "$tmp/picker" <<EOF
+#!/bin/sh
+export REX_SERVER="$BRONT_SOCKET"
+export PATH="$(dirname "$BRONT_REX"):\$PATH"
+exec "$tmp/bront" "\$@"
+EOF
+chmod +x "$tmp/picker"
 cat > "$tmp/init.lua" <<EOF
 dofile("$tmp/bront.lua").setup{
- binary = "$tmp/bront",
+ binary = "$tmp/picker",
  grep = {key = "ctrl+b>/"},
  navigation = {back_key = "alt+cmd+[", forward_key = "alt+cmd+]"},
  launch = {split_key = "cmd+enter", tab_key = "cmd+t"},
@@ -50,6 +59,22 @@ BRONT_SCRATCH_RESULTS="$tmp/results" go test -count=1 -run '^TestFocusScratchRes
 rex --autostart=false session inspect "$sid" --json | jq -e --arg dest "$(jq -er '.[0].block_id' "$tmp/results")" \
   '.windows[0].focused_block_id == $dest' >/dev/null
 bront identify --session "$sid" --block "$bid" | jq -e --arg id "$id" '.agent == "pi" and .id == $id' >/dev/null
+# Reproduce a click through the layer by moving Rex focus to the tiled
+# terminal. Wait for the picker's own exit and verify both splits remain.
+args=$(jq -nc --arg s "$sid" --arg b "$bid" '{session_id:$s,block_id:$b,action:"bront_grep"}')
+picker=$(rex --autostart=false api call client.action "$args" | jq -er '.result.block_ids[0]')
+rex --autostart=false do -s "$sid" -b "$bid" --for 10s --fail-fast -e '
+  local a=rex.args
+  rex.on("block_closed", function(_,ev)
+    if ev.block_id==a.picker then print(ev.reason); rex.stop() end
+  end)
+  local view=assert(rex.call("session.attach",{session_id=a.session})).view
+  assert(view.windows[1].focused_block_id==a.picker)
+  assert(rex.call("session.focus_block",{session_id=a.session,block_id=a.block}))
+' session="$sid" block="$bid" picker="$picker" > "$tmp/dismiss"
+grep -qx exit "$tmp/dismiss"
+rex --autostart=false session inspect "$sid" --json | jq -e --arg dest "$bid" \
+  '.windows[0] | .focused_block_id == $dest and (.layers|length)==1 and (.layers[0].blocks|length)==2' >/dev/null
 bront recover snapshot --state-dir "$tmp/backup"
 rex --autostart=false server stop --state-dir "$tmp/state" >/dev/null
 rex server start --config "$tmp/init.lua" --state-dir "$tmp/state" >/dev/null

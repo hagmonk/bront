@@ -33,5 +33,6 @@ rex.layout = {block = function(b) return b end}
 rex.session = {new_layer = function(l) return l end}
 local layer = actions.bront_grep{session_id="session:1", block_id="block:1",client_id="client:2"}
 assert(layer.window_id=="window:2")
-assert(table.concat(layer.layout.options.command,"|")=="/path with space/bront|grep|--pick|--client|client:2|--provider|conversation-source")
+assert(layer.layout.options.exit.on_completion and layer.layout.options.exit.quick_exit_threshold_ms==0)
+assert(table.concat(layer.layout.options.command,"|")=="/path with space/bront|grep|--pick|--dismiss-on-blur|--origin-session|session:1|--client|client:2|--provider|conversation-source")
 print("module configuration tests passed")

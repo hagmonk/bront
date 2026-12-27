@@ -18,6 +18,7 @@ type Pane struct {
 	WindowID  string `json:"window_id"`
 	Window    string `json:"window"`
 	Tab       int    `json:"tab"`
+	Split     int    `json:"split,omitempty"`
 	BlockID   string `json:"block_id"`
 	Label     string `json:"label"`
 	Title     string `json:"title"`
@@ -110,9 +111,10 @@ type Hit struct {
 
 type Result struct {
 	Pane
-	rank  *ranking
-	Count int   `json:"count"`
-	Hits  []Hit `json:"hits,omitempty"`
+	rank   *ranking
+	origin *indexedPane
+	Count  int   `json:"count"`
+	Hits   []Hit `json:"hits,omitempty"`
 }
 
 func terms(s string) []string {
@@ -197,6 +199,7 @@ func (x *Index) run(ctx context.Context, m *matcher) ([]Result, error) {
 	if len(m.words) == 0 && m.pattern == nil {
 		for i, p := range x.panes {
 			results[i].Pane = p.Pane
+			results[i].origin = &x.panes[i]
 		}
 		return results, ctx.Err()
 	}
@@ -238,7 +241,7 @@ func scan(ctx context.Context, n int, visit func(int)) {
 }
 
 func (m *matcher) match(ctx context.Context, p *indexedPane) Result {
-	r := Result{Pane: p.Pane}
+	r := Result{Pane: p.Pane, origin: p}
 	seen := make([]bool, len(m.words))
 	for _, s := range [...]*source{p.header, p.screen, p.said, p.tools} {
 		if s == nil || m.Said && s == p.tools {

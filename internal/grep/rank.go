@@ -20,7 +20,8 @@ func (x *Index) ranked(ctx context.Context, q Query) ([]Result, *matcher, error)
 	if err == nil {
 		for _, r := range rows {
 			if r.rank != nil {
-				r.rank.chooseSnippet()
+				r.rank.seen = nil
+				r.rank.chooseSnippet(m)
 			}
 		}
 		order(rows, false)
@@ -58,8 +59,39 @@ func strength(a, b excerpt) int {
 }
 
 type ranking struct {
-	hits          []excerpt
-	whole, direct int
+	hits                          []excerpt
+	whole, direct                 int
+	distinctWhole, distinctDirect int
+	seen                          map[string]struct{}
+}
+
+// Repeated lines contribute to the raw counts, but only the first copy
+// counts toward diversity. Bound each ranking signal independently so a
+// large run of partial matches cannot hide distinct whole-word matches.
+const distinctLimit = 256
+
+func (r *ranking) count(h excerpt) {
+	r.direct++
+	if h.whole {
+		r.whole++
+	}
+	if r.distinctDirect == distinctLimit && (!h.whole || r.distinctWhole == distinctLimit) {
+		return
+	}
+	if r.seen == nil {
+		r.seen = make(map[string]struct{})
+	}
+	text := h.text()
+	if _, ok := r.seen[text]; ok {
+		return
+	}
+	r.seen[text] = struct{}{}
+	if r.distinctDirect < distinctLimit {
+		r.distinctDirect++
+	}
+	if h.whole {
+		r.distinctWhole++
+	}
 }
 
 // Scan from the bottom of each source. Stable insertion keeps later lines
@@ -68,10 +100,7 @@ const previewLimit = 24
 
 func (r *ranking) add(h excerpt) {
 	if h.src.name != "context" {
-		r.direct++
-		if h.whole {
-			r.whole++
-		}
+		r.count(h)
 	}
 	i := len(r.hits)
 	for i > 0 {
@@ -92,21 +121,55 @@ func (r *ranking) add(h excerpt) {
 	r.hits[i] = h
 }
 
-// For equal hits, prefer a line of prose over an isolated URL or path.
-func (r *ranking) chooseSnippet() {
+// A matching project path often distinguishes otherwise identical shells.
+// Prefer it among equally strong hits, then prose over an isolated URL.
+func (r *ranking) chooseSnippet(m *matcher) {
 	first := r.hits[0]
+	best := -1
 	for i, h := range r.hits {
 		if strength(h, first) != 0 || h.whole != first.whole {
 			break
 		}
 		text := strings.TrimSpace(h.text())
-		if !strings.ContainsAny(text, " \t") && strings.ContainsAny(text, "/\\") {
+		if strings.ContainsAny(text, "/\\") {
+			if m.matchingPath(h) {
+				best = i
+				break
+			}
+			if !strings.ContainsAny(text, " \t") {
+				continue
+			}
+		}
+		if best < 0 {
+			best = i
+		}
+	}
+	if best > 0 {
+		h := r.hits[best]
+		copy(r.hits[1:best+1], r.hits[:best])
+		r.hits[0] = h
+	}
+}
+
+func (m *matcher) matchingPath(h excerpt) bool {
+	if m.pattern != nil {
+		return false
+	}
+	text := h.text()
+	if !m.Sensitive {
+		text = h.src.folded.span(h.line, h.line)
+	}
+	for token := range strings.FieldsSeq(text) {
+		if strings.Contains(token, "://") || strings.Count(token, "/")+strings.Count(token, "\\") < 2 {
 			continue
 		}
-		copy(r.hits[1:i+1], r.hits[:i])
-		r.hits[0] = h
-		return
+		for _, word := range m.words {
+			if strings.Contains(token, word) {
+				return true
+			}
+		}
 	}
+	return false
 }
 
 func order(rows []Result, byCount bool) {
@@ -118,7 +181,9 @@ func order(rows []Result, byCount bool) {
 			return cmp.Compare(b.Count, a.Count)
 		}
 		x, y := a.rank, b.rank
-		return cmp.Or(strength(y.hits[0], x.hits[0]), cmp.Compare(y.whole, x.whole),
+		return cmp.Or(strength(y.hits[0], x.hits[0]),
+			cmp.Compare(y.distinctWhole, x.distinctWhole), cmp.Compare(y.distinctDirect, x.distinctDirect),
+			cmp.Compare(y.whole, x.whole),
 			cmp.Compare(y.direct, x.direct), cmp.Compare(b.Count, a.Count))
 	})
 }

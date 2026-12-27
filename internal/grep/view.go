@@ -9,13 +9,18 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// Attributes carry the hierarchy even when the terminal strips color.
+// Every style change restores the underlying row background explicitly.
 const (
-	reset    = "\x1b[0m"
-	bold     = "\x1b[1m"
-	accent   = "\x1b[1;36m"
-	muted    = "\x1b[38;5;245m"
-	selected = "\x1b[48;5;24;97m"
-	mark     = "\x1b[1;30;48;5;222m"
+	reset      = "\x1b[0m"
+	bold       = "\x1b[1m"
+	dim        = "\x1b[2m"
+	italic     = "\x1b[3m"
+	underline  = "\x1b[4m"
+	selected   = "\x1b[48;2;19;63;64;97m"
+	mark       = "\x1b[1;38;5;222m"
+	activeMark = "\x1b[1;4;7;38;5;222;40m"
+	sep        = dim + "  ·  " + reset
 )
 
 func fit(s string, w int) string {
@@ -38,230 +43,208 @@ func apart(left, right string, w int) string {
 	return pad(left, w-n-1) + " " + right
 }
 
-func lineCount(n int) string {
-	if n == 1 {
-		return "1 line"
+func identity(r Result, base string) string {
+	end := reset + base
+	name := plain(r.Session) + dim + fmt.Sprintf(" / %d ", r.Tab) + end + bold + plain(r.Window) + end
+	if r.Split > 0 {
+		name += dim + fmt.Sprintf(" · split %d", r.Split) + end
 	}
-	return fmt.Sprintf("%d lines", n)
+	if r.Label != "" && !strings.EqualFold(r.Label, r.Window) {
+		name += "  " + italic + plain(r.Label) + end
+	}
+	return name
 }
 
-func location(r Result) string {
-	s := fmt.Sprintf("%s  /  %d  %s", r.Session, r.Tab, r.Window)
-	if r.Label != "" && !strings.EqualFold(r.Label, r.Window) {
-		s += "  ·  " + r.Label
+func project(r Result) string {
+	if r.rank != nil {
+		if name := repository(r.rank.hits[0].text()); name != "" {
+			return name
+		}
 	}
-	return plain(s)
+	if name := repository(r.Cwd); name != "" {
+		return name
+	}
+	path := strings.TrimRight(r.Cwd, "/\\")
+	return plain(path[strings.LastIndexAny(path, "/\\")+1:])
 }
 
 func (p *picker) status() string {
-	if p.loading || p.index == nil {
+	switch {
+	case p.loading || p.index == nil:
 		return "Reading panes…"
-	}
-	if p.waiting {
+	case p.waiting:
 		return "Searching…"
-	}
-	if p.failure != nil {
+	case p.failure != nil:
 		return "Invalid query"
 	}
-	total := 0
-	for _, r := range p.results {
-		total += r.Count
-	}
 	status := fmt.Sprintf("%d/%d panes", len(p.results), len(p.index.panes))
-	if total > 0 {
-		status += "   ·   " + lineCount(total)
+	if p.q.Said && p.opts.provider != "" {
+		status += " · tools hidden"
 	}
-	if p.opts.provider != "" && p.q.Said {
-		status += "   ·   tools hidden"
-	}
-	if p.elapsed > 0 {
-		status += fmt.Sprintf("   ·   %.1f ms", float64(p.elapsed)/float64(time.Millisecond))
+	if len(p.index.problems) > 0 || p.watchErr != nil {
+		status += " · F1 details"
 	}
 	return status
 }
 
-func (p *picker) heading() string {
-	if len(p.results) == 0 || p.results[0].rank == nil {
-		return "Open panes"
+func (p *picker) prompt(w int) (string, int) {
+	status := "  " + dim + p.status() + reset
+	if w-ansi.StringWidth(status) < 22 {
+		status = ""
 	}
-	if p.byCount {
-		return "Most matching lines"
+	label := bold + "  Search  " + reset
+	if w < 14 {
+		label = ""
 	}
-	return "Best match"
+	width := max(1, w-ansi.StringWidth(label+status)-1)
+	left := plain(p.q.Text[:p.cursor])
+	if cells := ansi.StringWidth(left); cells > width {
+		left = "…" + ansi.TruncateLeft(left, cells-width+1, "")
+	}
+	x := ansi.StringWidth(label + left)
+	body := label + left + fit(plain(p.q.Text[p.cursor:]), width-ansi.StringWidth(left))
+	return pad(body, w-ansi.StringWidth(status)) + status, min(x, w-1)
 }
 
-func (p *picker) list(w, h int, wide bool) []string {
-	stride := 2
-	if wide && h >= 20 {
-		stride = 3
+func (p *picker) list(w, h int) []string {
+	if h <= 0 {
+		return nil
 	}
-	if h < 4 || p.results[0].rank == nil && !wide {
+	stride := 2
+	if p.compact || h < 3 {
 		stride = 1
 	}
 	size := max(1, (h-1)/stride)
 	start := max(0, min(p.pos-size/2, len(p.results)-size))
-	title := apart(accent+p.heading()+reset, muted+fmt.Sprintf("%d / %d", p.pos+1, len(p.results))+reset, w-2)
-	lines := []string{"  " + title}
+	criterion := "Relevance"
+	if p.byCount {
+		criterion = "Most lines"
+	}
+	search := p.results[0].rank != nil
+	if !search {
+		criterion = "Open panes"
+	}
+	title := "  " + underline + criterion + reset + dim + fmt.Sprintf("   Pane %d/%d", p.pos+1, len(p.results)) + reset
+	if search {
+		title = apart(title, dim+"Lines"+reset, w-1)
+	}
+	out := []string{title}
 	for i := start; i < min(len(p.results), start+size); i++ {
 		r := p.results[i]
 		bg, prefix := "", "  "
 		if i == p.pos {
-			bg, prefix = selected, "▌ "
+			bg = selected
+			prefix = bold + "▌ " + reset + bg
 		}
-		right := lineCount(r.Count)
-		if r.rank == nil {
-			right = ""
-		} else if !p.byCount && w >= 52 {
-			h := r.rank.hits[0]
-			switch {
-			case h.src.name != "screen":
-				right = sourceTitle(h) + " · " + right
-			case len(p.matcher.words) > 1:
-				right = fmt.Sprintf("%d/%d together · %s", h.terms, len(p.matcher.words), right)
-			case p.matcher.pattern == nil:
-				right = fmt.Sprintf("%d whole · %d total", r.rank.whole, r.Count)
+		end := reset + bg
+		field := w - 3
+		count := ""
+		if search && field >= 14 {
+			count = dim + fmt.Sprintf("%6d", r.Count) + end
+			field -= ansi.StringWidth(count)
+		}
+		name := identity(r, bg)
+		projectName := project(r)
+		if projectName != "" && !strings.EqualFold(r.Window, projectName) && field >= 30 {
+			style := bold
+			if r.rank != nil && repository(r.rank.hits[0].text()) == "" {
+				style = italic
+			}
+			id := style + fit(projectName, min(32, field/2)) + end
+			if stride == 1 {
+				name = id + "  " + name
+			} else {
+				name = fit(name, field-ansi.StringWidth(id)-2) + "  " + id
 			}
 		}
-		head := apart(bold+location(r)+"\x1b[22m", right, w-3)
-		lines = append(lines, bg+prefix+pad(head, w-2)+reset)
-		if stride > 1 {
-			style := muted
-			if bg != "" {
-				style = bg
-			}
-			body := fit(plain(strings.TrimSpace(r.Title+"  "+r.Cwd)), w-4)
-			if r.rank != nil {
-				body = p.matcher.snippet(r.rank.hits[0], w-4, style)
-			}
-			lines = append(lines, bg+prefix+style+" "+pad(body, w-3)+reset)
+		if stride == 1 && search && field >= 44 {
+			n := min(field*3/5, ansi.StringWidth(name))
+			name = fit(name, n) + end + "  " + p.matcher.snippet(r.rank.hits[0], field-n-2, bg)
 		}
-		if stride == 3 {
-			lines = append(lines, "")
+		out = append(out, bg+prefix+pad(name, field)+count+" "+reset)
+		if stride == 2 {
+			var body string
+			if search {
+				body = p.matcher.snippet(r.rank.hits[0], w-5, bg)
+			} else {
+				body = italic + plain(r.Title) + end + " " + styledLine(r.Cwd, nil, -1, w-5, bg)
+			}
+			out = append(out, bg+prefix+"  "+pad(body, w-5)+" "+reset)
 		}
 	}
-	return lines[:min(h, len(lines))]
-}
-
-func sourceTitle(h excerpt) string {
-	switch h.src.name {
-	case "header":
-		return "Name or path"
-	case "said":
-		return "Conversation"
-	case "context":
-		return "Tool output"
-	default:
-		return "Screen"
-	}
-}
-
-func (p *picker) evidence(r Result) string {
-	best := r.rank.hits[0]
-	parts := []string{sourceTitle(best)}
-	if len(p.matcher.words) > 1 {
-		parts = append(parts, fmt.Sprintf("%d/%d terms together", best.terms, len(p.matcher.words)))
-	}
-	if p.matcher.pattern == nil && r.rank.direct > 0 {
-		parts = append(parts, strings.Replace(lineCount(r.rank.whole), " ", " whole-word ", 1))
-	}
-	parts = append(parts, lineCount(r.Count)+" total")
-	return strings.Join(parts, "   ·   ")
+	return out[:min(h, len(out))]
 }
 
 func (p *picker) detail(w, h int) []string {
+	if h < 1 || w < 8 {
+		return nil
+	}
 	r := p.results[p.pos]
+	out := []string{}
 	if r.rank == nil {
-		out := []string{bold + location(r) + reset, plain(r.Title), muted + plain(r.Cwd) + reset, "", "Type to search names, paths and scrollback.", "Use quotes for a phrase."}
-		if pane := p.index.panes[p.pos]; pane.screen != nil && h > 8 {
-			out = append(out, "", accent+"End of scrollback"+reset)
-			l := pane.screen.raw
+		out = append(out, identity(r, ""), styledLine(r.Cwd, nil, -1, w, ""))
+		if src := r.origin.screen; src != nil && h > 3 {
+			l := src.raw
+			out = append(out, dim+italic+"End of scrollback"+reset)
 			for i := max(0, len(l.starts)-1-(h-len(out))); i < len(l.starts)-1; i++ {
-				out = append(out, fit(plain(l.span(i, i)), w))
+				out = append(out, styledLine(l.span(i, i), nil, -1, w, ""))
 			}
 		}
 		return out
 	}
-	hits := r.rank.hits
-	position := fmt.Sprintf("Preview %d of %d", p.preview+1, len(hits))
-	out := []string{apart(bold+location(r)+reset, muted+position+reset, w), accent + p.evidence(r) + reset}
-	if h >= 12 && (r.Cwd != "" || r.Title != "") {
-		out = append(out, muted+plain(strings.TrimSpace(r.Title+"  "+r.Cwd))+reset)
+	d := p.reader
+	if d.count() == 0 {
+		return nil
 	}
-	if h > 6 {
-		out = append(out, "")
+	idx, _, _ := d.current()
+	label := sourceLabel(d.spots[idx].src)
+	if p.only {
+		label += " · matches only"
 	}
-	// Wrap excerpts at word boundaries. Reserve space for the matched text
-	// before including neighboring lines.
-	for i := p.preview; i < len(hits) && len(out) < h; i++ {
-		hit := hits[i]
-		label := fmt.Sprintf("%s %d", hit.src.name, hit.line+1)
-		if hit.src.name == "header" {
-			label = "header"
+	position := fmt.Sprintf("Match %d/%d", d.pos+1, d.count())
+	out = append(out, apart(italic+label+reset, dim+position+reset, w))
+	if h >= 13 {
+		heading := identity(r, "")
+		if r.Title != "" && !strings.EqualFold(r.Title, r.Label) {
+			heading += "  " + italic + plain(r.Title) + reset
 		}
-		if hit.src.name == "said" {
-			label = fmt.Sprintf("chat %d", hit.line+1)
-		}
-		space := w - 3
-		if space < 4 {
-			break
-		}
-		budget := max(1, min(4, h-len(out)-1))
-		if h-len(out) == 1 && i > p.preview {
-			break
-		}
-		text := p.matcher.snippet(hit, space*budget, "")
-		wrapped := strings.Split(ansi.Wrap(text, space, ""), "\n")
-		if len(out)+1+len(wrapped) > h && i > p.preview {
-			break
-		}
-		if len(out)+1 < h {
-			out = append(out, muted+label+reset)
-		}
-		before := hit.line - 1
-		after := hit.line + 1
-		if i == p.preview && h >= 9 && before >= 0 && len(out)+len(wrapped)+1 < h {
-			out = append(out, "   "+muted+fit(plain(hit.src.raw.span(before, before)), space)+reset)
-		}
-		for j, line := range wrapped {
-			prefix := "   "
-			if j == 0 {
-				prefix = accent + " › " + reset
-			}
-			out = append(out, prefix+line+reset)
-		}
-		if i == p.preview && h >= 9 && after < len(hit.src.raw.starts)-1 && len(out) < h {
-			out = append(out, "   "+muted+fit(plain(hit.src.raw.span(after, after)), space)+reset)
+		out = append(out, heading)
+		if r.Cwd != "" {
+			out = append(out, styledLine(r.Cwd, nil, -1, w, ""))
 		}
 		out = append(out, "")
 	}
-	return out
+	return append(out, p.passages(w, h-len(out))...)
 }
 
 func (p *picker) body(w, h int) []string {
-	if p.loading || p.waiting || p.index == nil {
+	if p.loading || p.index == nil {
 		return nil
 	}
 	if p.failure != nil {
 		return []string{"  " + plain(p.failure.Error())}
 	}
 	if len(p.results) == 0 {
-		return []string{"  " + bold + "No matching panes" + reset, "  Try fewer words or Ctrl+U to clear the query."}
-	}
-	if w < 105 {
-		top := h
-		if h >= 12 && p.results[0].rank != nil {
-			top = max(4, (h-1)/2)
+		if p.waiting {
+			return nil
 		}
-		out := p.list(w, top, false)
+		return []string{"  " + bold + "No matching panes" + reset, "  Try fewer words or Ctrl+U to clear."}
+	}
+	if w < 104 {
+		top := h
+		if h >= 10 && p.results[0].rank != nil {
+			top = max(3, (h-1)/2)
+		}
+		out := p.list(w, top)
 		if top < h {
-			out = append(out, muted+strings.Repeat("─", w)+reset)
+			out = append(out, "")
 			out = append(out, p.detail(w, h-len(out))...)
 		}
 		return out
 	}
-	left := min(86, w*44/100)
+	left := min(92, w*44/100)
 	right := w - left - 5
-	a, b := p.list(left, h, true), p.detail(right, h)
+	a, b := p.list(left, h), p.detail(right, h)
 	out := make([]string, h)
 	for i := range out {
 		x, y := "", ""
@@ -271,84 +254,106 @@ func (p *picker) body(w, h int) []string {
 		if i < len(b) {
 			y = b[i]
 		}
-		out[i] = pad(x, left) + reset + muted + "  │  " + reset + fit(y, right)
+		out[i] = pad(x, left) + reset + dim + "  │  " + reset + fit(y, right)
 	}
 	return out
 }
 
-func (p *picker) View() tea.View {
-	w, h := max(1, p.width-1), max(1, p.height)
-	status := p.status()
-	query := plain(p.q.Text)
-	available := w - ansi.StringWidth(status) - 15
-	if available < 12 {
-		available = max(1, w-13)
-		status = ""
+func key(k, desc string) string { return bold + k + reset + " " + desc }
+
+func (p *picker) footer(w int) string {
+	if p.help {
+		return "  " + key("Esc", "Back to results")
 	}
-	if n := ansi.StringWidth(query); n > available {
-		query = "…" + ansi.TruncateLeft(query, n-available+1, "")
+	labels := []string{key("↑↓", "Pane"), key("Enter", "Focus pane"), key("Esc", "Close"), key("F1", "Help")}
+	if w >= 76 {
+		labels = append(labels, key("Ctrl+N/P", "Matches"))
 	}
-	prompt := "  " + accent + "Search  " + reset + bold + query + reset + accent + "▏" + reset
-	lines := []string{apart(prompt, muted+status+reset, w)}
-	rule := muted + strings.Repeat("─", w) + reset
-	if h > 6 {
-		lines = append(lines, rule)
+	if w >= 105 {
+		labels = append(labels, key("Ctrl+T", "Sort"))
 	}
-	if !p.loading && p.index != nil && len(p.index.problems) > 0 {
-		lines = append(lines, "  Incomplete search · "+plain(p.index.problems[0]))
+	if w >= 132 {
+		view := "Matches only"
+		if p.only {
+			view = "Context"
+		}
+		labels = append(labels, key("Ctrl+O", view))
 	}
-	footer := "  ↑↓ Select   Enter Jump   Esc Close"
-	if w >= 65 {
-		footer += "   ←→ Preview   ^T Sort"
+	if w >= 155 {
+		labels = append(labels, key("Ctrl+L", "Density"))
 	}
-	if w >= 85 {
-		footer += "   ^R Refresh   ^U Clear"
+	for len(labels) > 1 && ansi.StringWidth(strings.Join(labels, sep))+2 > w {
+		labels = labels[:len(labels)-1]
+	}
+	return "  " + strings.Join(labels, sep)
+}
+
+func (p *picker) info() []string {
+	lines := []string{
+		bold + "Search help" + reset, "",
+		key("← →  Home  End", "Edit query") + sep + key("Ctrl+U", "Clear"),
+		key("↑ ↓", "Select pane") + sep + key("Enter", "Focus live pane at its existing scroll position"),
+		key("Ctrl+N / Ctrl+P", "Next / previous occurrence in the snapshot (also F3 / Shift+F3)"),
+		key("Ctrl+O", "Context or matches only") + sep + key("Ctrl+L", "Compact or two lines per result"),
+		key("Ctrl+T", "Relevance or raw line count") + sep + key("Ctrl+R", "Refresh panes"),
 	}
 	if p.opts.provider != "" {
-		footer += "   ^S Tools"
+		lines = append(lines, key("Ctrl+S", "Toggle tool output"))
 	}
-	if w >= 116 {
-		footer = strings.ReplaceAll(footer, "^", "Ctrl+")
+	lines = append(lines, "", bold+"Relevance"+reset,
+		"Direct matches come first. Terms together beat terms on separate lines.",
+		"Source priority is name or path, conversation, screen, then tool output.",
+		"Distinct whole-word lines and distinct lines count before raw totals.",
+		"Repeated identical lines share one preview row. Each match remains navigable.")
+	if len(p.results) > 0 && p.results[p.pos].rank != nil {
+		r := p.results[p.pos]
+		b := r.rank.hits[0]
+		lines = append(lines, "", identity(r, ""), fmt.Sprintf("%s · %d terms together · %d distinct direct lines (up to %d) · %d lines total", sourceLabel(b.src), b.terms, r.rank.distinctDirect, distinctLimit, r.Count))
 	}
-	bottom := []string{footer}
-	if h >= 12 {
-		criteria := []string{}
-		if p.matcher != nil && len(p.matcher.words) > 1 {
-			criteria = append(criteria, "terms together")
-		}
-		criteria = append(criteria, "names & paths")
-		if p.opts.provider != "" {
-			criteria = append(criteria, "chat", "screen", "tools")
-		}
-		if !p.q.Regex {
-			criteria = append(criteria, "whole-word lines")
-		}
-		criteria = append(criteria, "line count")
-		info := "Ranked by   " + strings.Join(criteria, "  →  ")
-		if p.byCount {
-			info = "Sorted by matching lines, highest first"
-		}
-		if p.q.Regex {
-			info = "Regex   ·   " + info
-		}
-		if p.q.Text == "" {
-			info = "Type to filter panes   ·   Use quotes for a phrase"
-		}
-		bottom = []string{rule, "  " + muted + info + reset, footer}
+	lines = append(lines, dim+fmt.Sprintf("Query and ranking  %.2f ms", float64(p.elapsed)/float64(time.Millisecond))+reset)
+	if p.watchErr != nil {
+		lines = append(lines, "Outside dismissal unavailable · "+plain(p.watchErr.Error()))
 	}
-	room := max(0, h-len(lines)-len(bottom))
+	if p.index != nil {
+		for _, s := range p.index.problems {
+			lines = append(lines, "Incomplete capture · "+plain(s))
+		}
+	}
+	for i, s := range lines {
+		lines[i] = "  " + s
+	}
+	return lines
+}
+
+func (p *picker) View() tea.View {
+	w, h := max(1, p.width-1), max(1, p.height)
+	prompt, x := p.prompt(w)
+	lines := []string{prompt}
+	if h > 6 {
+		lines = append(lines, "")
+	}
+	room := max(0, h-len(lines)-1)
 	if room > 0 {
-		body := p.body(w, room)
-		lines = append(lines, body[:min(room, len(body))]...)
-		for len(lines) < h-len(bottom) {
-			lines = append(lines, "")
+		var body []string
+		if p.help {
+			body = p.info()
+		} else {
+			body = p.body(w, room)
 		}
+		lines = append(lines, body[:min(room, len(body))]...)
 	}
-	lines = append(lines, bottom...)
+	for len(lines) < h-1 {
+		lines = append(lines, "")
+	}
+	lines = append(lines, p.footer(w))
 	for i, s := range lines {
 		lines[i] = fit(s, w) + reset
 	}
 	v := tea.NewView(strings.Join(lines[:min(len(lines), h)], "\n"))
 	v.AltScreen = true
+	if !p.help {
+		v.Cursor = tea.NewCursor(x, 0)
+		v.Cursor.Shape = tea.CursorBar
+	}
 	return v
 }

@@ -13,7 +13,19 @@ local function capture(p)
     return reply
   end
   p.title = call("title").title
-  p.cwd = call("pwd").pwd
+  -- OSC 7 is optional. Ask for the foreground directory without exporting
+  -- any process arguments or other process metadata.
+  local process = rex.block.call(terminal, "process", {
+    session_id = p.session_id, block_id = p.block_id,
+  })
+  local cwd = process and process.foreground and process.foreground.cwd
+  if not cwd or cwd == "" then
+    local reported = rex.block.call(terminal, "pwd", {
+      session_id = p.session_id, block_id = p.block_id,
+    })
+    cwd = reported and reported.pwd or ""
+  end
+  p.cwd = cwd
   local chunk = 512 * 1024
   local first = call("format", {format="text", trim=true, unwrap=true, max_bytes=chunk})
   local pieces = {assert(first.content)}
@@ -41,10 +53,11 @@ for _, s in ipairs(assert(rex.call("session.list")).sessions or {}) do
     else
       for index, w in ipairs(res.view.windows or {}) do
         for _, layer in ipairs(w.layers or {}) do
-          for _, b in ipairs(layer.blocks or {}) do
+          for split, b in ipairs(layer.blocks or {}) do
             if b.creator_name == terminal and b.block_id ~= rex.args.skip then
               local p = {session_id=s.session_id, session=s.label, window_id=w.window_id,
                 tab=index, window=w.label, block_id=b.block_id, label=b.label}
+              if rex.args.skip and #layer.blocks > 1 then p.split = split end
               local ok, why = pcall(capture, p)
               if not ok then p.error = tostring(why) end
               emit(p)

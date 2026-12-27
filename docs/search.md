@@ -14,19 +14,28 @@ The default query is a case-insensitive literal. With `--words`, every term must
 
 ## Interactive search
 
-Type words or quoted phrases, or start with `--regex`. The top line shows matching panes, matching lines and query time after capture. Each result includes a highlighted excerpt. Wide terminals show a side-by-side preview with source and line numbers. Narrow terminals stack the preview below the list.
+Type words or quoted phrases, or start with `--regex`. The left column lists panes, with an excerpt and the number of matching lines. Bront shows the project from a recognizable repository path in the excerpt, or the working directory when available. Split numbers follow the order Rex reports inside a layer. Narrow terminals stack the preview below the list.
 
-**Best match** favors direct evidence over tool output alone. Within direct matches it compares the number of terms together on one line, then prefers pane names and paths, conversation text and terminal text in that order. Ties favor more whole-word lines, then more direct lines, then more total lines. An exact tie retains Rex order. Regex mode skips the whole-word comparison. A whole-word line has a standalone occurrence of each term found on that line. Repetitions on one line count once.
+The preview opens on the strongest excerpt. Lines appear in source order with a numbered gutter. Overlapping context is merged and gaps are marked with ⋯. Consecutive identical matches share a row marked ×N. Use the match keys to reach each occurrence, including repeats and multiple matches on a single line. The active occurrence is underlined and reversed. Bront preserves the text and indentation of the captured buffer, without replaying terminal escape sequences. Rex supplies no reliable timestamps for these lines.
 
 | Keys | Action |
 | --- | --- |
+| ← / →, Home / End | Move the query cursor |
 | ↑ / ↓ | Select a pane |
-| ← / → or Shift+Tab / Tab | Step through up to 24 of the strongest matching lines in this pane |
-| Ctrl+T | Toggle between best match and most matching lines |
+| Ctrl+N / Ctrl+P or F3 / Shift+F3 | Next / previous occurrence in the preview |
+| Ctrl+O | Toggle context or matches only |
+| Ctrl+L | Toggle compact or two-line results |
+| Ctrl+T | Sort by relevance or raw matching-line count |
 | Ctrl+R | Capture panes again and reuse unchanged text |
 | Ctrl+U | Clear the query |
 | Ctrl+S | Toggle tool output when a provider is configured |
-| Enter / Esc | Jump to the selected pane or close search |
+| F1 | Show keys, ranking details, query time and diagnostics |
+| Enter | Focus the live pane at its existing scroll position |
+| Esc | Close help or dismiss search |
+
+Tab and Shift+Tab leave the search unchanged. The floating picker also dismisses when Rex reports that focus moved to another pane or tab in the same session. A click that leaves Rex focus unchanged is invisible to the picker. Standalone `--pick` runs without this listener. The reference Rex API has no terminal action to scroll to a captured line.
+
+**Relevance** favors direct matches over tool output alone, then more terms together on a line. At equal coverage, names and paths precede conversation text, then scrollback. Distinct whole-word lines and distinct direct lines rank ahead of raw counts. Each distinct count is capped at 256. Equal results retain Rex order. Regex mode skips the word-boundary test.
 
 Typing during capture updates the pending query. A new query cancels the previous search. Enter is disabled until current results are ready. The Rex action passes the originating client ID. On the command line use `--client ID` when the correct client is ambiguous.
 
