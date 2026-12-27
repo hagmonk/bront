@@ -181,7 +181,7 @@ func focus(ctx context.Context, p Pane, client string) error {
  local t=assert(r.results[1].target,"pane disappeared")
  assert(t.block_id==a.block_id and t.session_id==a.session_id and t.window_id==a.window_id,"pane moved")
  assert(rex.call("session.focus_block",{session_id=a.session_id,block_id=a.block_id}))`
-	if out, err := rex(ctx, "do", "-e", check, "--args", string(scope)).CombinedOutput(); err != nil {
+	if out, err := rex(ctx, "do", "-s", p.SessionID, "-b", p.BlockID, "-e", check, "--args", string(scope)).CombinedOutput(); err != nil {
 		return fmt.Errorf("focus: %w %s", err, out)
 	}
 	if client != "" {

@@ -46,6 +46,9 @@ rex --autostart=false run -s "$sid" -b "$bid" --split=below --shell=none --focus
   'awk "BEGIN {for(i=1;i<=20000;i++) print i, \"scrollback payload for Bront test\"; print \"end marker\"}"' >/dev/null
 bront grep --session "$sid" --words --json 'Bront "end marker" "1 scrollback"' > "$tmp/results"
 jq -e 'length == 1 and .[0].count > 2' "$tmp/results" >/dev/null
+BRONT_SCRATCH_RESULTS="$tmp/results" go test -count=1 -run '^TestFocusScratchResult$' ./internal/grep
+rex --autostart=false session inspect "$sid" --json | jq -e --arg dest "$(jq -er '.[0].block_id' "$tmp/results")" \
+  '.windows[0].focused_block_id == $dest' >/dev/null
 bront identify --session "$sid" --block "$bid" | jq -e --arg id "$id" '.agent == "pi" and .id == $id' >/dev/null
 bront recover snapshot --state-dir "$tmp/backup"
 rex --autostart=false server stop --state-dir "$tmp/state" >/dev/null

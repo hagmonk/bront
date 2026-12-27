@@ -2,6 +2,7 @@ package grep
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -109,6 +110,31 @@ func TestPickerRejectsStaleResults(t *testing.T) {
 	p.cancel()
 	if strings.Contains(plain("a\x1b]8;\x07\x9b"), "\x1b") {
 		t.Fatal("unescaped terminal sequence")
+	}
+}
+
+// tests/scratch.sh supplies the disposable socket and the result from the
+// real picker backend. No general test run should change terminal focus.
+func TestFocusScratchResult(t *testing.T) {
+	path := os.Getenv("BRONT_SCRATCH_RESULTS")
+	if path == "" {
+		t.Skip("requires tests/scratch.sh")
+	}
+	dir := filepath.Dir(path)
+	if !strings.HasPrefix(dir, "/tmp/bront-test.") || os.Getenv("BRONT_SOCKET") != "unix://"+dir+"/test.sock" {
+		t.Fatal("expected an isolated scratch socket")
+	}
+	t.Setenv("REX_SERVER", os.Getenv("BRONT_SOCKET"))
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []Result
+	if err := json.Unmarshal(data, &rows); err != nil || len(rows) != 1 {
+		t.Fatal("expected one matching terminal", err)
+	}
+	if err := focus(t.Context(), rows[0].Pane, ""); err != nil {
+		t.Fatal(err)
 	}
 }
 
