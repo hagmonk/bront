@@ -44,7 +44,7 @@ func newPreferences(initial Settings, save func(Settings) error) *preferences {
 		{"Features", "Search all panes", "Find chats, commands and output", &d.Search, nil, nil},
 		{"", "Launch and fork", "Open a new split or tab from this pane", &d.Launch, nil, nil},
 		{"", "Back and forward", "Skip splits in the same tab", &d.Navigation, nil, nil},
-		{"", "Reorder tabs", "Observe Enter to track recent input", &d.Reorder, nil, nil},
+		{"", "Reorder tabs", "Move the tab to the front on Enter", &d.Reorder, nil, nil},
 		{"", "Session cleanup", "Review and close empty sessions", &d.Cleanup, nil, nil},
 		{"", "Recovery audit", "Check coverage without restoring", &d.Audit, nil, nil},
 		{"", "Skip permissions", "Bypass checks for supported agents", &d.Yolo, nil, nil},
@@ -55,7 +55,7 @@ func newPreferences(initial Settings, save func(Settings) error) *preferences {
 		{"", "Launch in tab", "", nil, &d.TabKey, nil},
 		{"", "Back", "", nil, &d.BackKey, nil},
 		{"", "Forward", "", nil, &d.ForwardKey, nil},
-		{"", "Reorder tabs", "", nil, &d.ReorderKey, nil},
+		{"", "Toggle tab sorting", "", nil, &d.ReorderKey, nil},
 	}
 	return p
 }
@@ -190,7 +190,9 @@ func (p *preferences) key(key, text string) tea.Cmd {
 	case "left", "right", "enter", "space":
 		switch {
 		case item.toggle != nil:
-			if item.toggle == &p.draft.Yolo && !*item.toggle {
+			if item.toggle == &p.draft.Reorder && p.draft.ReorderPaused {
+				p.draft.ReorderPaused = false
+			} else if item.toggle == &p.draft.Yolo && !*item.toggle {
 				p.confirm = true
 			} else {
 				*item.toggle = !*item.toggle
@@ -240,6 +242,8 @@ func (p *preferences) row(i, w int) string {
 	case r.toggle != nil:
 		if !*r.toggle {
 			color, value = muted, "Off"
+		} else if r.toggle == &p.draft.Reorder && p.draft.ReorderPaused {
+			color, value = muted, "Paused"
 		} else if r.toggle == &p.draft.Yolo {
 			color = warning
 		}

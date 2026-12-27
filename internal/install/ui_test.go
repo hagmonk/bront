@@ -139,3 +139,34 @@ func TestPreferencesInterruptedSave(t *testing.T) {
 		t.Fatal("lost in-flight write")
 	}
 }
+
+func TestReorderPauseAndResume(t *testing.T) {
+	s := defaults()
+	if err := s.apply([]string{"reorder=true", "reorder_paused=true"}); err != nil {
+		t.Fatal(err)
+	}
+	p := newPreferences(s, nil)
+	p.Update(tea.WindowSizeMsg{Width: 96, Height: 24})
+	for i, r := range p.items {
+		if r.toggle == &p.draft.Reorder {
+			p.pos = i
+		}
+	}
+	if !strings.Contains(p.View().Content, "Paused") {
+		t.Fatal("pause invisible")
+	}
+	p.key("enter", "")
+	if !p.draft.Reorder || p.draft.ReorderPaused {
+		t.Fatal("resume failed")
+	}
+	p.key("enter", "")
+	if p.draft.Reorder || p.draft.ReorderPaused {
+		t.Fatal("disable failed")
+	}
+	if err := s.apply([]string{"reorder=false"}); err != nil || s.ReorderPaused {
+		t.Fatal(s, err)
+	}
+	if err := s.apply([]string{"reorder_paused=true"}); err == nil {
+		t.Fatal("pause requires enabled feature")
+	}
+}

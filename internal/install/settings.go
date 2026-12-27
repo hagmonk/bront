@@ -9,21 +9,22 @@ import (
 )
 
 type Settings struct {
-	Search     bool   `json:"search"`
-	Launch     bool   `json:"launch"`
-	Navigation bool   `json:"navigation"`
-	Cleanup    bool   `json:"cleanup"`
-	Reorder    bool   `json:"reorder"`
-	Audit      bool   `json:"audit"`
-	Yolo       bool   `json:"yolo"`
-	Sort       string `json:"sort"`
-	Order      string `json:"order"`
-	SearchKey  string `json:"search_key"`
-	SplitKey   string `json:"split_key"`
-	TabKey     string `json:"tab_key"`
-	BackKey    string `json:"back_key"`
-	ForwardKey string `json:"forward_key"`
-	ReorderKey string `json:"reorder_key"`
+	Search        bool   `json:"search"`
+	Launch        bool   `json:"launch"`
+	Navigation    bool   `json:"navigation"`
+	Cleanup       bool   `json:"cleanup"`
+	Reorder       bool   `json:"reorder"`
+	ReorderPaused bool   `json:"reorder_paused,omitempty"`
+	Audit         bool   `json:"audit"`
+	Yolo          bool   `json:"yolo"`
+	Sort          string `json:"sort"`
+	Order         string `json:"order"`
+	SearchKey     string `json:"search_key"`
+	SplitKey      string `json:"split_key"`
+	TabKey        string `json:"tab_key"`
+	BackKey       string `json:"back_key"`
+	ForwardKey    string `json:"forward_key"`
+	ReorderKey    string `json:"reorder_key"`
 }
 
 func defaults() Settings {
@@ -31,6 +32,9 @@ func defaults() Settings {
 }
 
 func (s Settings) validate() error {
+	if s.ReorderPaused && !s.Reorder {
+		return errors.New("pausing tab sorting requires reorder=true")
+	}
 	switch s.Sort {
 	case "recent", "oldest":
 		if !s.Reorder {
@@ -60,6 +64,10 @@ func (s *Settings) apply(args []string) error {
 	if err := json.Unmarshal(data, &values); err != nil {
 		return err
 	}
+	// Older managed stanzas omit this field. Setting reorder on its own
+	// always leaves the feature in the requested state, clearing a pause.
+	values["reorder_paused"] = s.ReorderPaused
+	explicitPause := false
 	for _, arg := range args {
 		k, v, ok := strings.Cut(arg, "=")
 		if !ok {
@@ -71,6 +79,12 @@ func (s *Settings) apply(args []string) error {
 				return fmt.Errorf("%s requires true or false", k)
 			}
 			values[k] = v == "true"
+			if k == "reorder_paused" {
+				explicitPause = true
+			}
+			if k == "reorder" && !explicitPause {
+				values["reorder_paused"] = false
+			}
 		case string:
 			values[k] = v
 		default:

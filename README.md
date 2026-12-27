@@ -5,7 +5,7 @@ Keep track of open terminals and agent conversations across [Rex](https://www.su
 - **[Search all panes](docs/search.md)** by conversation title, project, command or scrollback. Preview a match and press **Enter** to return to the pane.
 - **[Launch or fork](docs/launch.md)** in a new split or tab. Branch the current Pi, Hermes, Antigravity, Claude Code or Codex conversation while keeping the original open.
 - **[Go back and forward](docs/navigation.md)** across tabs and sessions, skipping closed destinations and other splits in the same tab.
-- **[Reorder tabs](docs/navigation.md#reorder)** by recent input so a noisy background process stays out of the way.
+- **[Reorder tabs](docs/navigation.md#reorder)** automatically. Pressing **Enter** in any pane moves its tab to the front of that session. Background output leaves the order alone.
 - **[Close empty sessions](docs/navigation.md#close-empty-sessions)** after moving or closing tabs. Review the list and keep any sessions you still need.
 - **[Check recovery coverage](docs/recovery.md)** before a restart. See which conversations Rex can resume and optionally set up fallback recovery.
 

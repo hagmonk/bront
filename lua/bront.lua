@@ -35,7 +35,8 @@ local function managed(json)
     grep = p.search and {key=key(p.search_key), order=p.order, sort=p.sort},
     launch = p.launch and {split_key=key(p.split_key), tab_key=key(p.tab_key), yolo=p.yolo},
     navigation = p.navigation and {back_key=key(p.back_key), forward_key=key(p.forward_key)},
-    reorder = p.reorder and {reorder_key=key(p.reorder_key)},
+    reorder = p.reorder and {reorder_key=key(p.reorder_key), paused=p.reorder_paused,
+                             config_path=entry.config},
     recover = p.audit,
     cleanup = p.cleanup,
   }

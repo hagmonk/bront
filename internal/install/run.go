@@ -62,7 +62,11 @@ func Run(ctx context.Context, args []string) error {
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if fs.NArg() > 0 && op != "settings" {
+	if op == "reorder-mode" {
+		if fs.NArg() != 1 || (fs.Arg(0) != "pause" && fs.Arg(0) != "resume") || *file == "" {
+			return errors.New("expected managed reorder mode")
+		}
+	} else if fs.NArg() > 0 && op != "settings" {
 		return fmt.Errorf("unexpected arguments to %s", op)
 	}
 	if *file == "" {
@@ -95,9 +99,15 @@ func Run(ctx context.Context, args []string) error {
 			return e
 		}
 		b.Settings = settings
-		return replace(ctx, path, original, prefix+b.render()+suffix, mode, true)
+		return replace(ctx, path, original, prefix+b.render()+suffix, mode, op)
 	}
 	switch op {
+	case "reorder-mode":
+		if !b.Settings.Reorder {
+			return errors.New("Reorder is disabled. Reload Rex preferences")
+		}
+		b.Settings.ReorderPaused = fs.Arg(0) == "pause"
+		return save(b.Settings)
 	case "preferences":
 		return edit(ctx, b.Settings, save)
 	case "settings":
@@ -111,7 +121,7 @@ func Run(ctx context.Context, args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(b.Settings)
 	case "uninstall":
-		if err = replace(ctx, path, original, prefix+strings.TrimPrefix(suffix, "\n"), mode, false); err != nil {
+		if err = replace(ctx, path, original, prefix+strings.TrimPrefix(suffix, "\n"), mode, op); err != nil {
 			return err
 		}
 		fmt.Println("Removed Bront actions. Files retained in", filepath.Dir(b.Binary))
@@ -156,7 +166,7 @@ func Run(ctx context.Context, args []string) error {
 	return nil
 }
 
-func replace(ctx context.Context, path, original, next string, mode os.FileMode, enabled bool) error {
+func replace(ctx context.Context, path, original, next string, mode os.FileMode, op string) error {
 	lock := path + ".bront-lock"
 	if err := os.Mkdir(lock, 0700); err != nil {
 		return fmt.Errorf("cannot lock config for update: %w", err)
@@ -171,7 +181,7 @@ func replace(ctx context.Context, path, original, next string, mode os.FileMode,
 	if err != nil {
 		return err
 	}
-	if check.has("bront_preferences") != enabled {
+	if check.has("bront_preferences") != (op != "uninstall") {
 		return errors.New("Rex did not load the expected Bront actions")
 	}
 	current, m, err := read(path)
@@ -180,6 +190,17 @@ func replace(ctx context.Context, path, original, next string, mode os.FileMode,
 	}
 	if current != original || m != mode {
 		return errors.New("Rex configuration changed. Reopen Bront preferences")
+	}
+	// Reloading from a Rex action cancels the action. The live handler
+	// applies this single flag in memory once its checked write succeeds.
+	if op == "reorder-mode" {
+		if !check.has("bront_reorder") {
+			return errors.New("missing Bront reorder action")
+		}
+		if original == next {
+			return nil
+		}
+		return os.Rename(tmp, path)
 	}
 	existed := true
 	if _, e := os.Stat(path); os.IsNotExist(e) {
@@ -201,7 +222,7 @@ func replace(ctx context.Context, path, original, next string, mode os.FileMode,
 	if err == nil {
 		var active report
 		active, err = rex(ctx, "keymap")
-		if err == nil && active.has("bront_preferences") != enabled {
+		if err == nil && active.has("bront_preferences") != (op != "uninstall") {
 			err = errors.New("running Rex server uses another configuration")
 		}
 	}

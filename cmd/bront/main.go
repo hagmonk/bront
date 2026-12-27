@@ -51,7 +51,7 @@ func run(ctx context.Context, args []string) error {
 	case "version", "--version":
 		fmt.Println(version)
 		return nil
-	case "install", "uninstall", "settings", "preferences":
+	case "install", "uninstall", "settings", "preferences", "reorder-mode":
 		return install.Run(ctx, args)
 	case "lua":
 		return lua.Write(os.Stdout)

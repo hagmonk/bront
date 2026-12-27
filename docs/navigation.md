@@ -48,19 +48,17 @@ Before closing each selected session, Bront rechecks its full ID, revision, labe
 
 ## Reorder
 
-Supply the reorder module with explicit input bindings. For example, to rank
-tabs by pressing Return and apply the order with a shortcut, use these options.
+Turn on **Reorder tabs** in **Bront · Preferences** and save. Each time you press **Enter** in a pane, its tab moves to the front of that session. Other tabs keep their relative order. Focus stays put. The tab order itself records recency, so normal use needs at most one move per key and no timer.
+
+**Bront · Toggle automatic tab sorting** pauses or resumes sorting across the server. The optional **Toggle tab sorting** shortcut does the same. While paused, Bront still observes input for search. Resuming catches up the current session, then other sessions on their next observed input. To stop observing Enter altogether, turn off **Reorder tabs**. If search sorts by input, switch it to relevance or lines first.
+
+Managed installs remember the mode across Rex reloads and restarts. Existing tab order stays in Rex. The in-memory input history used for search and catching up resets on reload.
+
+Manual Lua setups can specify which keys count and an optional shortcut. A reload restores the configured starting mode. Set `paused = true` to start paused.
 
 ```lua
-{ input_keys = { "enter" }, reorder_key = "ctrl+shift+o" }
+reorder = { input_keys = { "enter" }, reorder_key = "ctrl+shift+o" },
 ```
-
-`bront_reorder` moves recently used tabs to the front of the current session.
-For each tab the newest observed press in any of its current panes wins.
-Untouched tabs keep their previous relative order at the end. Sorting happens
-on demand. Focus and the active tab remain unchanged. A failed or interrupted
-sequence of moves may leave a partially sorted session. Running the action
-again computes the remaining moves from the current layout.
 
 **Only the selected keys count.** Rex 1.1.0-preview.4 (API 69) exposes
 `session.move_window` but no last-input timestamp on windows or blocks and
