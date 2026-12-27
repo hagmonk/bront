@@ -13,13 +13,18 @@ import (
 // Every style change restores the underlying row background explicitly.
 const (
 	reset      = "\x1b[0m"
+	primary    = "\x1b[38;2;238;238;238m"
+	normal     = "\x1b[38;2;184;184;184m"
+	secondary  = "\x1b[38;2;146;146;146m"
+	dim        = "\x1b[2;38;2;112;112;112m"
+	divider    = "\x1b[2;38;2;53;53;53m"
+	accent     = "\x1b[38;2;102;217;207m"
 	bold       = "\x1b[1m"
-	dim        = "\x1b[2m"
 	italic     = "\x1b[3m"
 	underline  = "\x1b[4m"
-	selected   = "\x1b[48;2;19;63;64;97m"
-	mark       = "\x1b[1;38;5;222m"
-	activeMark = "\x1b[1;4;7;38;5;222;40m"
+	selected   = "\x1b[48;2;19;56;57m"
+	mark       = "\x1b[22;23;1;38;2;234;182;118m"
+	activeMark = "\x1b[22;23;1;4;7;38;2;234;182;118;40m"
 	sep        = dim + "  ·  " + reset
 )
 
@@ -41,31 +46,6 @@ func apart(left, right string, w int) string {
 		return fit(left, w)
 	}
 	return pad(left, w-n-1) + " " + right
-}
-
-func identity(r Result, base string) string {
-	end := reset + base
-	name := plain(r.Session) + dim + fmt.Sprintf(" / %d ", r.Tab) + end + bold + plain(r.Window) + end
-	if r.Split > 0 {
-		name += dim + fmt.Sprintf(" · split %d", r.Split) + end
-	}
-	if r.Label != "" && !strings.EqualFold(r.Label, r.Window) {
-		name += "  " + italic + plain(r.Label) + end
-	}
-	return name
-}
-
-func project(r Result) string {
-	if r.rank != nil {
-		if name := repository(r.rank.hits[0].text()); name != "" {
-			return name
-		}
-	}
-	if name := repository(r.Cwd); name != "" {
-		return name
-	}
-	path := strings.TrimRight(r.Cwd, "/\\")
-	return plain(path[strings.LastIndexAny(path, "/\\")+1:])
 }
 
 func (p *picker) status() string {
@@ -92,7 +72,7 @@ func (p *picker) prompt(w int) (string, int) {
 	if w-ansi.StringWidth(status) < 22 {
 		status = ""
 	}
-	label := bold + "  Search  " + reset
+	label := accent + bold + "  Search  " + reset
 	if w < 14 {
 		label = ""
 	}
@@ -104,117 +84,6 @@ func (p *picker) prompt(w int) (string, int) {
 	x := ansi.StringWidth(label + left)
 	body := label + left + fit(plain(p.q.Text[p.cursor:]), width-ansi.StringWidth(left))
 	return pad(body, w-ansi.StringWidth(status)) + status, min(x, w-1)
-}
-
-func (p *picker) list(w, h int) []string {
-	if h <= 0 {
-		return nil
-	}
-	stride := 2
-	if p.compact || h < 3 {
-		stride = 1
-	}
-	size := max(1, (h-1)/stride)
-	start := max(0, min(p.pos-size/2, len(p.results)-size))
-	criterion := "Relevance"
-	if p.byCount {
-		criterion = "Most lines"
-	}
-	search := p.results[0].rank != nil
-	if !search {
-		criterion = "Open panes"
-	}
-	title := "  " + underline + criterion + reset + dim + fmt.Sprintf("   Pane %d/%d", p.pos+1, len(p.results)) + reset
-	if search {
-		title = apart(title, dim+"Lines"+reset, w-1)
-	}
-	out := []string{title}
-	for i := start; i < min(len(p.results), start+size); i++ {
-		r := p.results[i]
-		bg, prefix := "", "  "
-		if i == p.pos {
-			bg = selected
-			prefix = bold + "▌ " + reset + bg
-		}
-		end := reset + bg
-		field := w - 3
-		count := ""
-		if search && field >= 14 {
-			count = dim + fmt.Sprintf("%6d", r.Count) + end
-			field -= ansi.StringWidth(count)
-		}
-		name := identity(r, bg)
-		projectName := project(r)
-		if projectName != "" && !strings.EqualFold(r.Window, projectName) && field >= 30 {
-			style := bold
-			if r.rank != nil && repository(r.rank.hits[0].text()) == "" {
-				style = italic
-			}
-			id := style + fit(projectName, min(32, field/2)) + end
-			if stride == 1 {
-				name = id + "  " + name
-			} else {
-				name = fit(name, field-ansi.StringWidth(id)-2) + "  " + id
-			}
-		}
-		if stride == 1 && search && field >= 44 {
-			n := min(field*3/5, ansi.StringWidth(name))
-			name = fit(name, n) + end + "  " + p.matcher.snippet(r.rank.hits[0], field-n-2, bg)
-		}
-		out = append(out, bg+prefix+pad(name, field)+count+" "+reset)
-		if stride == 2 {
-			var body string
-			if search {
-				body = p.matcher.snippet(r.rank.hits[0], w-5, bg)
-			} else {
-				body = italic + plain(r.Title) + end + " " + styledLine(r.Cwd, nil, -1, w-5, bg)
-			}
-			out = append(out, bg+prefix+"  "+pad(body, w-5)+" "+reset)
-		}
-	}
-	return out[:min(h, len(out))]
-}
-
-func (p *picker) detail(w, h int) []string {
-	if h < 1 || w < 8 {
-		return nil
-	}
-	r := p.results[p.pos]
-	out := []string{}
-	if r.rank == nil {
-		out = append(out, identity(r, ""), styledLine(r.Cwd, nil, -1, w, ""))
-		if src := r.origin.screen; src != nil && h > 3 {
-			l := src.raw
-			out = append(out, dim+italic+"End of scrollback"+reset)
-			for i := max(0, len(l.starts)-1-(h-len(out))); i < len(l.starts)-1; i++ {
-				out = append(out, styledLine(l.span(i, i), nil, -1, w, ""))
-			}
-		}
-		return out
-	}
-	d := p.reader
-	if d.count() == 0 {
-		return nil
-	}
-	idx, _, _ := d.current()
-	label := sourceLabel(d.spots[idx].src)
-	if p.only {
-		label += " · matches only"
-	}
-	position := fmt.Sprintf("Match %d/%d", d.pos+1, d.count())
-	out = append(out, apart(italic+label+reset, dim+position+reset, w))
-	if h >= 13 {
-		heading := identity(r, "")
-		if r.Title != "" && !strings.EqualFold(r.Title, r.Label) {
-			heading += "  " + italic + plain(r.Title) + reset
-		}
-		out = append(out, heading)
-		if r.Cwd != "" {
-			out = append(out, styledLine(r.Cwd, nil, -1, w, ""))
-		}
-		out = append(out, "")
-	}
-	return append(out, p.passages(w, h-len(out))...)
 }
 
 func (p *picker) body(w, h int) []string {
@@ -254,12 +123,12 @@ func (p *picker) body(w, h int) []string {
 		if i < len(b) {
 			y = b[i]
 		}
-		out[i] = pad(x, left) + reset + dim + "  │  " + reset + fit(y, right)
+		out[i] = pad(x, left) + reset + divider + "  │  " + reset + fit(y, right)
 	}
 	return out
 }
 
-func key(k, desc string) string { return bold + k + reset + " " + desc }
+func key(k, desc string) string { return primary + bold + k + reset + normal + " " + desc + reset }
 
 func (p *picker) footer(w int) string {
 	if p.help {
@@ -301,14 +170,14 @@ func (p *picker) info() []string {
 		lines = append(lines, key("Ctrl+S", "Toggle tool output"))
 	}
 	lines = append(lines, "", bold+"Relevance"+reset,
-		"Direct matches come first. Terms together beat terms on separate lines.",
-		"Source priority is name or path, conversation, screen, then tool output.",
-		"Distinct whole-word lines and distinct lines count before raw totals.",
-		"Repeated identical lines share one preview row. Each match remains navigable.")
+		"At equal term coverage, exact titles come first, then title words and prefixes.",
+		"Next come projects, other names and paths, prompts, conversation and output.",
+		"Repeated output loses weight. The Lines column counts matching content lines.",
+		"Occurrences include individual matches in names, paths and content.")
 	if len(p.results) > 0 && p.results[p.pos].rank != nil {
 		r := p.results[p.pos]
 		b := r.rank.hits[0]
-		lines = append(lines, "", identity(r, ""), fmt.Sprintf("%s · %d terms together · %d distinct direct lines (up to %d) · %d lines total", sourceLabel(b.src), b.terms, r.rank.distinctDirect, distinctLimit, r.Count))
+		lines = append(lines, "", p.identity(r, "", p.width-4), fmt.Sprintf("%s · %d distinct matching lines (up to %d) · %d content lines", reason(b), r.rank.distinctDirect, distinctLimit, r.rank.contentLines))
 	}
 	lines = append(lines, dim+fmt.Sprintf("Query and ranking  %.2f ms", float64(p.elapsed)/float64(time.Millisecond))+reset)
 	if p.watchErr != nil {

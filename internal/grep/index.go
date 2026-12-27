@@ -13,20 +13,25 @@ import (
 )
 
 type Pane struct {
-	SessionID string `json:"session_id"`
-	Session   string `json:"session"`
-	WindowID  string `json:"window_id"`
-	Window    string `json:"window"`
-	Tab       int    `json:"tab"`
-	Split     int    `json:"split,omitempty"`
-	BlockID   string `json:"block_id"`
-	Label     string `json:"label"`
-	Title     string `json:"title"`
-	Cwd       string `json:"cwd"`
+	SessionID    string `json:"session_id"`
+	Session      string `json:"session"`
+	WindowID     string `json:"window_id"`
+	Window       string `json:"window"`
+	Tab          int    `json:"tab"`
+	Split        int    `json:"split,omitempty"`
+	BlockID      string `json:"block_id"`
+	Label        string `json:"label"`
+	Title        string `json:"title"`
+	ProgramTitle string `json:"program_title,omitempty"`
+	Cwd          string `json:"cwd"`
 }
 
 func (p Pane) Header() string {
-	return fmt.Sprintf("%s · %d %s · %s %s %s", p.Session, p.Tab, p.Window, p.Label, p.Title, p.Cwd)
+	title := p.Title
+	if p.ProgramTitle != "" && p.ProgramTitle != title {
+		title = strings.TrimSpace(p.ProgramTitle + " " + title)
+	}
+	return fmt.Sprintf("%s · %d %s · %s %s %s", p.Session, p.Tab, p.Window, p.Label, title, p.Cwd)
 }
 
 // A published snapshot is immutable. A refresh can share unchanged sources
@@ -39,6 +44,7 @@ type Index struct {
 type indexedPane struct {
 	Pane
 	header, screen, said, tools *source
+	metadata                    []*source
 }
 
 type source struct {
@@ -91,9 +97,10 @@ func (x *Index) addPane(p Pane, screen string, previous *indexedPane) {
 		previous = &indexedPane{}
 	}
 	x.panes = append(x.panes, indexedPane{
-		Pane:   p,
-		header: prepare("header", p.Header(), previous.header),
-		screen: prepare("screen", screen, previous.screen),
+		Pane:     p,
+		header:   prepare("header", p.Header(), previous.header),
+		metadata: fields(p),
+		screen:   prepare("screen", screen, previous.screen),
 	})
 }
 
@@ -243,7 +250,7 @@ func scan(ctx context.Context, n int, visit func(int)) {
 func (m *matcher) match(ctx context.Context, p *indexedPane) Result {
 	r := Result{Pane: p.Pane, origin: p}
 	seen := make([]bool, len(m.words))
-	for _, s := range [...]*source{p.header, p.screen, p.said, p.tools} {
+	for _, s := range m.sources(p) {
 		if s == nil || m.Said && s == p.tools {
 			continue
 		}
@@ -285,7 +292,9 @@ func (m *matcher) match(ctx context.Context, p *indexedPane) Result {
 				if r.rank == nil {
 					r.rank = &ranking{}
 				}
-				r.rank.add(excerpt{s, i, matched, whole})
+				h := excerpt{src: s, line: i, terms: matched, whole: whole}
+				h.tier = m.tier(h, line)
+				r.rank.add(h)
 				continue
 			}
 			if m.limit < 0 || m.limit > 0 && len(r.Hits) >= m.limit {

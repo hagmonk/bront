@@ -8,15 +8,17 @@ bront grep --case-sensitive --context 2 'HTTP 409'
 bront grep --panes-only 'migration'
 ```
 
-Each invocation takes a fresh snapshot of placed terminal panes on the selected Rex server. The header contains session, tab, pane label, terminal title and working directory. Screen text includes retained scrollback. A full-screen application can hide the primary buffer. Results include the source and one-based line number. Repeated words on one line count as one matching line.
+Each invocation takes a fresh snapshot of placed terminal panes on the selected Rex server. The header contains the session, tab number, window name, pane label, terminal title and working directory. It also includes a program title when Rex reports one for the foreground process. Screen text includes retained scrollback. A full-screen application can hide the primary buffer. Results include the source and one-based line number. Repeated words on one line count as one matching line.
 
 The default query is a case-insensitive literal. With `--words`, every term must occur in the same **pane**. Different terms can match different lines or sources. Single or double quotes group a phrase. Regex mode uses Go's regular expression syntax. CLI exit codes are 0 for matches, 1 for none, and 2 for errors including partial searches.
 
 ## Interactive search
 
-Type words or quoted phrases, or start with `--regex`. The left column lists panes, with an excerpt and the number of matching lines. Bront shows the project from a recognizable repository path in the excerpt, or the working directory when available. Split numbers follow the order Rex reports inside a layer. Narrow terminals stack the preview below the list.
+Type words or quoted phrases, or start with `--regex`. The picker searches each name and path separately. A pane can match by name alone. **Lines** counts matching content lines, excluding metadata. **Occurrence** tracks individual matches across names, paths and content. For example, a matching title and two hits on one screen line give one matching line and three occurrences.
 
-The preview opens on the strongest excerpt. Lines appear in source order with a numbered gutter. Overlapping context is merged and gaps are marked with ⋯. Consecutive identical matches share a row marked ×N. Use the match keys to reach each occurrence, including repeats and multiple matches on a single line. The active occurrence is underlined and reversed. Bront preserves the text and indentation of the captured buffer, without replaying terminal escape sequences. Rex supplies no reliable timestamps for these lines.
+The heading leads with a matching title or window name when available. **Project** comes from a recognizable checkout in the working directory, falling back to the directory name. Paths found in output stay in the excerpt. A suffix such as `8.2` identifies the second split of tab 8 in Rex layer order. Results use a blank separator when the whole list fits with spacing. Narrow terminals stack the preview below the list.
+
+The preview opens on the strongest matching field or excerpt. Lines appear in source order with a numbered gutter. Overlapping context is merged and gaps are marked with ⋯. Consecutive identical matches share a row marked ×N. Use the match keys to reach each occurrence, including repeats and multiple matches on a single line. The active occurrence is underlined and reversed. Bront preserves the text and indentation of the captured buffer, without replaying terminal escape sequences. Rex supplies no reliable timestamps for these lines.
 
 | Keys | Action |
 | --- | --- |
@@ -35,7 +37,9 @@ The preview opens on the strongest excerpt. Lines appear in source order with a 
 
 Tab and Shift+Tab leave the search unchanged. The floating picker also dismisses when Rex reports that focus moved to another pane or tab in the same session. A click that leaves Rex focus unchanged is invisible to the picker. Standalone `--pick` runs without this listener. The reference Rex API has no terminal action to scroll to a captured line.
 
-**Relevance** favors direct matches over tool output alone, then more terms together on a line. At equal coverage, names and paths precede conversation text, then scrollback. Distinct whole-word lines and distinct direct lines rank ahead of raw counts. Each distinct count is capped at 256. Equal results retain Rex order. Regex mode skips the word-boundary test.
+**Relevance** favors direct matches over tool output alone, then more terms together on a line. At equal coverage, an exact program, terminal or window title comes first, followed by title words and prefixes, projects, other title fragments, directories and session or pane names. Prompt-marked lines precede conversation and ordinary output. A leading prompt such as `$ ` or `❯ ` is a heuristic because Rex supplies plain text without input provenance.
+
+Distinct whole-word lines and distinct direct lines break ties, each capped at 256. Repeated lines lose ties, even when a leading clock or ISO timestamp changes. Raw line sorting includes all repetitions. Regex mode skips the word-boundary test.
 
 Typing during capture updates the pending query. A new query cancels the previous search. Enter is disabled until current results are ready. The Rex action passes the originating client ID. On the command line use `--client ID` when the correct client is ambiguous.
 

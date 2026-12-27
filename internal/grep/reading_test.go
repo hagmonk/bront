@@ -112,10 +112,10 @@ func TestPathAndHierarchy(t *testing.T) {
 	path := "~/src/github.com/example/kicad-symbols-ttf/src/kicad_symbols_ttf/specimen.py"
 	p := readingFixture(t, "kicad", path)
 	view := p.View().Content
-	if project(p.results[0]) != "kicad-symbols-ttf" {
-		t.Fatal(project(p.results[0]))
+	if project(p.results[0].Pane) != "" || project(Pane{Cwd: path}) != "kicad-symbols-ttf" {
+		t.Fatal("only the working directory identifies a checkout")
 	}
-	for _, s := range []string{bold + "board", italic + "Editor", dim + " / 8 ", bold + "specimen.py", mark + "kicad", activeMark + "kicad", underline + "Relevance", bold + "Enter"} {
+	for _, s := range []string{bold + "board", italic + "Editor", dim + " / ", bold + "specimen.py", mark + "kicad", activeMark + "kicad", underline + "Relevance", bold + "Enter"} {
 		if !strings.Contains(view, s) {
 			t.Fatalf("missing %q in %q", s, view)
 		}

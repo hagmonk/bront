@@ -26,7 +26,7 @@ func (m *matcher) read(r Result) reading {
 	best := r.rank.hits[0]
 	p := r.origin
 	total := 0
-	for _, src := range []*source{p.header, p.screen, p.said, p.tools} {
+	for _, src := range m.sources(p) {
 		if src == nil || src == p.tools && m.Said {
 			continue
 		}
@@ -44,7 +44,7 @@ func (m *matcher) read(r Result) reading {
 			if n == 0 {
 				continue
 			}
-			if src == best.src && i == best.line {
+			if src.name == best.src.name && i == best.line {
 				d.pos = total
 			}
 			total += n
@@ -88,8 +88,22 @@ func (d reading) current() (index, line, within int) {
 
 func sourceLabel(s *source) string {
 	switch s.name {
-	case "header":
-		return "Name & path"
+	case "program":
+		return "Program title"
+	case "title":
+		return "Terminal title"
+	case "window":
+		return "Window"
+	case "label":
+		return "Pane label"
+	case "session":
+		return "Session"
+	case "tab":
+		return "Tab number"
+	case "cwd":
+		return "Working directory"
+	case "project":
+		return "Project"
 	case "said":
 		return "Conversation"
 	case "context":
@@ -97,6 +111,10 @@ func sourceLabel(s *source) string {
 	default:
 		return "Scrollback"
 	}
+}
+
+func (s *source) content() bool {
+	return s.name == "screen" || s.name == "context" || s.name == "said"
 }
 
 // Build just enough chronological context either side of the active line.
@@ -113,6 +131,9 @@ func (p *picker) passages(w, h int) []string {
 	}
 	spots := d.spots
 	from, to := max(0, active-h), min(len(spots), active+h+1)
+	for from < to && !spots[from].src.content() {
+		from++
+	}
 	digits := 3
 	for _, s := range spots[from:to] {
 		digits = max(digits, len(strconv.Itoa(s.line+s.repeats+min(radius, h))))
@@ -126,7 +147,7 @@ func (p *picker) passages(w, h int) []string {
 		s := spots[i]
 		lo, hi := max(0, s.line-min(radius, h)), min(len(s.src.raw.starts)-1, s.line+s.repeats+min(radius, h))
 		if prev != s.src {
-			if prev != nil {
+			if prev != nil || i != active && s.src != spots[active].src {
 				rows = append(rows, dim+italic+"  "+sourceLabel(s.src)+reset)
 			}
 			next = lo
@@ -155,14 +176,17 @@ func (p *picker) passages(w, h int) []string {
 			}
 			raw := s.src.raw.span(n, n)
 			cells := max(1, width-ansi.StringWidth(suffix))
-			text := styledLine(raw, spans, selected, cells*min(4, max(1, h/2)), "")
+			text := styledLine(raw, spans, selected, cells*min(4, max(1, h/2)), normal)
 			wrapped := strings.Split(ansi.Wrap(text, cells, ""), "\n")
+			// Each row is drawn independently. Carry styles across a soft
+			// wrap, including a match split by a narrow viewport.
+			carry := normal
 			for k, v := range wrapped {
 				gutter := strings.Repeat(" ", digits+4)
 				if k == 0 {
 					pointer := "  "
 					if selected >= 0 {
-						pointer = bold + "› " + reset
+						pointer = accent + bold + "› " + reset
 					}
 					gutter = pointer + dim + fmt.Sprintf("%*d", digits, n+1) + reset + "  "
 				}
@@ -172,7 +196,12 @@ func (p *picker) passages(w, h int) []string {
 				if k == len(wrapped)-1 {
 					v += dim + suffix + reset
 				}
-				rows = append(rows, gutter+v+reset)
+				rows = append(rows, gutter+carry+v+reset)
+				if j := strings.LastIndex(v, "\x1b["); j >= 0 {
+					if end := strings.IndexByte(v[j:], 'm'); end >= 0 {
+						carry = v[j : j+end+1]
+					}
+				}
 			}
 		}
 		next = hi

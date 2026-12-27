@@ -18,7 +18,25 @@ local function capture(p)
   local process = rex.block.call(terminal, "process", {
     session_id = p.session_id, block_id = p.block_id,
   })
-  local cwd = process and process.foreground and process.foreground.cwd
+  local fg = process and process.foreground
+  -- An agent can report its conversation title separately from OSC 2.
+  -- Ignore stale owners, and do not guess between conflicting tasks.
+  if fg and fg.pid and fg.name then
+    local status = rex.block.call(terminal, "program_status", {
+      session_id = p.session_id, block_id = p.block_id,
+    })
+    for _, r in ipairs(status and status.records or {}) do
+      if r.owner and r.owner.pid == fg.pid and r.owner.name == fg.name
+          and r.title and r.title:find("%S") then
+        if p.program_title and p.program_title ~= r.title then
+          p.program_title = nil
+          break
+        end
+        p.program_title = r.title
+      end
+    end
+  end
+  local cwd = fg and fg.cwd
   if not cwd or cwd == "" then
     local reported = rex.block.call(terminal, "pwd", {
       session_id = p.session_id, block_id = p.block_id,

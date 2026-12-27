@@ -12,20 +12,35 @@ import (
 
 type interval struct{ start, end int }
 
-// Match the
-// indexed lowercase text, then translate offsets back to the original UTF-8.
 func (m *matcher) ranges(h excerpt) []interval {
 	raw := h.text()
+	text := raw
+	if !m.Sensitive && m.pattern == nil {
+		text = h.src.folded.span(h.line, h.line)
+	}
+	return m.findRanges(raw, text)
+}
+
+// Headers and list text use exactly the same matching and UTF-8 offsets
+// as the scrollback. Never search a string after adding ANSI styling.
+func (m *matcher) fieldRanges(raw string) []interval {
+	if m == nil || raw == "" {
+		return nil
+	}
+	text := raw
+	if !m.Sensitive && m.pattern == nil {
+		text = strings.ToLower(raw)
+	}
+	return m.findRanges(raw, text)
+}
+
+func (m *matcher) findRanges(raw, text string) []interval {
 	var spans []interval
 	if m.pattern != nil {
 		for _, pair := range m.pattern.FindAllStringIndex(raw, -1) {
 			spans = append(spans, interval{pair[0], pair[1]})
 		}
 		return spans
-	}
-	text := raw
-	if !m.Sensitive {
-		text = h.src.folded.span(h.line, h.line)
 	}
 	for _, w := range m.words {
 		offset := 0

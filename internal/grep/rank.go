@@ -32,33 +32,26 @@ func (x *Index) ranked(ctx context.Context, q Query) ([]Result, *matcher, error)
 type excerpt struct {
 	src         *source
 	line, terms int
+	tier        relevance
 	whole       bool
 }
 
 func (h excerpt) text() string { return h.src.raw.span(h.line, h.line) }
 
-func (h excerpt) priority() int {
-	switch h.src.name {
-	case "header":
-		return 3
-	case "said":
-		return 2
-	case "screen":
-		return 1
-	default:
-		return 0
-	}
-}
-
-// Prefer a direct match to tool output, then terms together, then source.
+// Compare term coverage first for multi-word queries. No frequency of
+// output can outrank equal coverage in the title or current project.
 func strength(a, b excerpt) int {
-	if (a.src.name == "context") != (b.src.name == "context") {
-		return cmp.Compare(a.priority(), b.priority())
+	if a.tier == toolOutput || b.tier == toolOutput {
+		if a.tier != b.tier {
+			return cmp.Compare(a.tier, b.tier)
+		}
 	}
-	return cmp.Or(cmp.Compare(a.terms, b.terms), cmp.Compare(a.priority(), b.priority()))
+	return cmp.Or(cmp.Compare(a.terms, b.terms), cmp.Compare(a.tier, b.tier))
 }
 
 type ranking struct {
+	contentLines, repeats int
+
 	hits                          []excerpt
 	whole, direct                 int
 	distinctWhole, distinctDirect int
@@ -81,8 +74,17 @@ func (r *ranking) count(h excerpt) {
 	if r.seen == nil {
 		r.seen = make(map[string]struct{})
 	}
-	text := h.text()
+	text := strings.TrimSpace(h.text())
+	// Ignore a leading ISO or clock timestamp when counting repeated logs.
+	// Keep the entire original line for display and explicit count sorting.
+	if first, rest, ok := strings.Cut(text, " "); ok && rest != "" {
+		t := strings.Trim(first, "[]")
+		if len(t) >= 8 && t[0] >= '0' && t[0] <= '9' && (t[2] == ':' && t[5] == ':' || len(t) >= 19 && t[4] == '-' && t[7] == '-' && t[10] == 'T') {
+			text = strings.TrimSpace(rest)
+		}
+	}
 	if _, ok := r.seen[text]; ok {
+		r.repeats++
 		return
 	}
 	r.seen[text] = struct{}{}
@@ -99,8 +101,11 @@ func (r *ranking) count(h excerpt) {
 const previewLimit = 24
 
 func (r *ranking) add(h excerpt) {
-	if h.src.name != "context" {
-		r.count(h)
+	if h.tier < metadata {
+		r.contentLines++
+		if h.tier != toolOutput {
+			r.count(h)
+		}
 	}
 	i := len(r.hits)
 	for i > 0 {
@@ -124,9 +129,18 @@ func (r *ranking) add(h excerpt) {
 // A matching project path often distinguishes otherwise identical shells.
 // Prefer it among equally strong hits, then prose over an isolated URL.
 func (r *ranking) chooseSnippet(m *matcher) {
-	first := r.hits[0]
+	// Keep the winning field first while also choosing a useful
+	// supporting excerpt for panes that matched by name.
+	hits := r.hits
+	for len(hits) > 0 && hits[0].tier >= metadata {
+		hits = hits[1:]
+	}
+	if len(hits) < 2 {
+		return
+	}
+	first := hits[0]
 	best := -1
-	for i, h := range r.hits {
+	for i, h := range hits {
 		if strength(h, first) != 0 || h.whole != first.whole {
 			break
 		}
@@ -145,9 +159,9 @@ func (r *ranking) chooseSnippet(m *matcher) {
 		}
 	}
 	if best > 0 {
-		h := r.hits[best]
-		copy(r.hits[1:best+1], r.hits[:best])
-		r.hits[0] = h
+		h := hits[best]
+		copy(hits[1:best+1], hits[:best])
+		hits[0] = h
 	}
 }
 
@@ -177,14 +191,13 @@ func order(rows []Result, byCount bool) {
 		return
 	}
 	slices.SortStableFunc(rows, func(a, b Result) int {
-		if byCount && a.Count != b.Count {
-			return cmp.Compare(b.Count, a.Count)
-		}
 		x, y := a.rank, b.rank
+		if byCount && x.contentLines != y.contentLines {
+			return cmp.Compare(y.contentLines, x.contentLines)
+		}
 		return cmp.Or(strength(y.hits[0], x.hits[0]),
 			cmp.Compare(y.distinctWhole, x.distinctWhole), cmp.Compare(y.distinctDirect, x.distinctDirect),
-			cmp.Compare(y.whole, x.whole),
-			cmp.Compare(y.direct, x.direct), cmp.Compare(b.Count, a.Count))
+			cmp.Compare(x.repeats, y.repeats))
 	})
 }
 
