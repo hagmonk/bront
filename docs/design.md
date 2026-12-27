@@ -12,13 +12,13 @@ The UI uses [Bubble Tea](https://github.com/charmbracelet/bubbletea) in the exis
 
 The picker keeps an immutable snapshot in Go. Each source has its original text, a lowercase version for literal searches and byte offsets for line previews. Lowercasing can change UTF-8 byte lengths, so previews always use the original offsets. Already lowercase sources share both text and offsets. Memory grows with retained text and line count.
 
-Each query scans the snapshot using up to four workers, bounded by available Go processors and pane count. Workers claim whole panes and write to separate slots in capture order. They check for cancellation between panes and every 128 lines. A single long line must finish matching before cancellation takes effect. The picker cancels old queries, serializes worker pools and rejects late answers. It counts every matching line while retaining at most eight previews per pane.
+Each query scans the snapshot using up to four workers, bounded by available Go processors and pane count. Workers claim whole panes and write to separate slots in capture order. They check for cancellation between panes and every 128 lines. A single long line must finish matching before cancellation takes effect. The picker cancels old queries, serializes worker pools and rejects late answers. It counts every matching line and keeps references to at most 24 strong matches per pane. Displayed excerpts are clipped around the match and highlighted using the original text. See [interactive search](search.md#interactive-search) for the ranking rules.
 
 Rex supplies a layout revision but no reliable per-pane scrollback revision in the reference API. On refresh, Bront reads all selected panes and compares each source with the last capture by full block ID and exact text. Only changed sources need new offsets and lowercase text. Removed panes disappear. A failed provider batch contributes no conversation text. Bront keeps no persistent transcript index.
 
 ### Measurements
 
-Local Apple M4 Max, 64 synthetic panes with 128-byte log lines, mean of five searches per case. Each query includes counts and up to eight previews per pane. The baseline used Bront's in-memory SQLite filter and Go line matcher at `790b1f5` with the same benchmark inputs. Capture, snapshot construction and rendering are excluded.
+Local Apple M4 Max, 64 synthetic panes with 128-byte log lines, mean of five searches per case. The original scan benchmark includes counts and up to eight previews per pane. It excludes the picker ranking added later. The baseline used Bront's in-memory SQLite filter and Go line matcher at `790b1f5` with the same benchmark inputs. Capture, snapshot construction and rendering are excluded.
 
 | Query | Go, 8 MiB | Go, 64 MiB | Go, 256 MiB | SQLite baseline, 256 MiB |
 | --- | ---: | ---: | ---: | ---: |
@@ -28,6 +28,8 @@ Local Apple M4 Max, 64 synthetic panes with 128-byte log lines, mean of five sea
 | Case-sensitive regex | 0.50 ms | 3.67 ms | 14.60 ms | 108.63 ms |
 
 At 256 MiB the common query allocated about 51 KB per search, down from 571 MB. These are cumulative allocations per operation. The snapshot itself also consumes memory. Indexing 256 MiB of already decoded mixed-case text took 314 ms and allocated another 303 MB. Comparing a fresh copy of identical text took 5.6 ms. Replacing one 4 MiB pane took 9.3 ms. These refresh measurements exclude Rex transport and JSON decoding.
+
+The ranked picker search took 11.7 ms for the 256 MiB common query with up to 24 preview references per pane. The measurement excludes rendering. Run `go test -run ^$ -bench BenchmarkRankedPicker -benchtime=5x -benchmem ./internal/grep` for this case.
 
 Reproduce the Go measurements with `go test -run '^$' -bench 'Benchmark(Search|Index)$' -benchtime=5x -benchmem ./internal/grep`.
 

@@ -2,13 +2,11 @@ package grep
 
 import (
 	"context"
-	"fmt"
-	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // Only the newest query can replace the displayed results. Enter is disabled
@@ -23,6 +21,10 @@ type picker struct {
 	scanMu             sync.Mutex
 	waiting, loading   bool
 	results            []Result
+	matcher            *matcher
+	elapsed            time.Duration
+	byCount            bool
+	preview            int
 	selected           *Pane
 	pos, width, height int
 	failure, loadErr   error
@@ -34,9 +36,11 @@ type captured struct {
 }
 
 type matches struct {
-	seq  int
-	rows []Result
-	err  error
+	seq     int
+	rows    []Result
+	matcher *matcher
+	elapsed time.Duration
+	err     error
 }
 
 func (p *picker) reload() tea.Cmd {
@@ -73,8 +77,9 @@ func (p *picker) query() tea.Cmd {
 		// Even during rapid input, at most one worker pool runs at once.
 		p.scanMu.Lock()
 		defer p.scanMu.Unlock()
-		rows, err := index.search(ctx, q, 8)
-		return matches{seq, rows, err}
+		start := time.Now()
+		rows, m, err := index.ranked(ctx, q)
+		return matches{seq, rows, m, time.Since(start), err}
 	}
 }
 
@@ -100,7 +105,11 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case matches:
 		if m.seq == p.seq {
 			p.waiting = false
-			p.results = m.rows
+			p.results, p.matcher, p.elapsed = m.rows, m.matcher, m.elapsed
+			if p.byCount {
+				order(p.results, true)
+			}
+			p.preview = 0
 			p.failure = m.err
 			p.pos = 0
 		}
@@ -118,11 +127,29 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "up", "ctrl+p":
 			p.pos = max(0, p.pos-1)
+			p.preview = 0
 		case "down", "ctrl+n":
 			p.pos = max(0, min(len(p.results)-1, p.pos+1))
+			p.preview = 0
+		case "tab", "right", "shift+tab", "left":
+			if !p.waiting && len(p.results) > 0 && p.results[p.pos].rank != nil {
+				n := len(p.results[p.pos].rank.hits)
+				step := 1
+				if m.String() == "left" || m.String() == "shift+tab" {
+					step = -1
+				}
+				p.preview = (p.preview + n + step) % n
+			}
+		case "ctrl+t":
+			p.byCount = !p.byCount
+			order(p.results, p.byCount)
+			p.pos, p.preview = 0, 0
 		case "ctrl+r":
 			return p, p.reload()
 		case "ctrl+s":
+			if p.opts.provider == "" {
+				return p, nil
+			}
 			p.q.Said = !p.q.Said
 			return p, p.query()
 		case "backspace", "ctrl+h":
@@ -140,52 +167,6 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return p, nil
-}
-
-func (p *picker) View() tea.View {
-	width := max(1, p.width-1)
-	clip := func(s string) string { return ansi.Truncate(plain(s), width, "…") }
-	status := "Reading panes…"
-	if !p.loading && p.index != nil {
-		status = fmt.Sprintf("%d/%d panes", len(p.results), len(p.index.panes))
-		if p.waiting {
-			status = "Searching…"
-		}
-	}
-	if p.q.Said {
-		status += " · tool context hidden"
-	}
-	if !p.loading && p.index != nil && len(p.index.problems) > 0 {
-		status += " · incomplete: " + p.index.problems[0]
-	}
-	if p.failure != nil {
-		status = p.failure.Error()
-	}
-	lines := []string{"\x1b[1;36m" + clip("Search › "+p.q.Text) + "\x1b[0m", clip(status)}
-	size := max(1, (p.height-5)/2)
-	start := max(0, min(p.pos-size/2, len(p.results)-size))
-	for i := start; i < min(len(p.results), start+size); i++ {
-		r := p.results[i]
-		row := clip(fmt.Sprintf("  %3d   %s", r.Count, r.Header()))
-		if i == p.pos {
-			row = "\x1b[7m" + row + "\x1b[0m"
-		}
-		lines = append(lines, row)
-	}
-	if len(p.results) > 0 && !p.waiting {
-		r := p.results[p.pos]
-		lines = append(lines, "", clip(r.Header()))
-		for _, h := range r.Hits {
-			if len(lines) >= p.height-1 {
-				break
-			}
-			lines = append(lines, clip(fmt.Sprintf("%s %d  %s", h.Source, h.Line, h.Text)))
-		}
-	}
-	lines = append(lines, clip("↑↓ select   Enter jump   Ctrl+S context   Ctrl+R refresh   Esc cancel"))
-	v := tea.NewView(strings.Join(lines[:min(len(lines), max(1, p.height))], "\n"))
-	v.AltScreen = true
-	return v
 }
 
 func pick(ctx context.Context, o options) error {

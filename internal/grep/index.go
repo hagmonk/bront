@@ -110,6 +110,7 @@ type Hit struct {
 
 type Result struct {
 	Pane
+	rank  *ranking
 	Count int   `json:"count"`
 	Hits  []Hit `json:"hits,omitempty"`
 }
@@ -148,14 +149,21 @@ type matcher struct {
 	Query
 	words   []string
 	pattern *regexp.Regexp
+	ranked  bool
 	limit   int // zero returns all hits, negative counts only
 }
 
 func (x *Index) search(ctx context.Context, q Query, limit int) ([]Result, error) {
-	if err := ctx.Err(); err != nil {
+	m, err := compile(q)
+	if err != nil {
 		return nil, err
 	}
-	m := matcher{Query: q, limit: limit}
+	m.limit = limit
+	return x.run(ctx, m)
+}
+
+func compile(q Query) (*matcher, error) {
+	m := &matcher{Query: q}
 	switch {
 	case q.Text == "":
 	case q.Regex:
@@ -177,6 +185,13 @@ func (x *Index) search(ctx context.Context, q Query, limit int) ([]Result, error
 		for i, w := range m.words {
 			m.words[i] = strings.ToLower(w)
 		}
+	}
+	return m, nil
+}
+
+func (x *Index) run(ctx context.Context, m *matcher) ([]Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	results := make([]Result, len(x.panes))
 	if len(m.words) == 0 && m.pattern == nil {
@@ -234,26 +249,42 @@ func (m *matcher) match(ctx context.Context, p *indexedPane) Result {
 			l = s.folded
 		}
 		last := len(l.starts) - 2
-		for i := 0; i <= last; i++ {
-			if i%128 == 0 && ctx.Err() != nil {
+		for step := 0; step <= last; step++ {
+			if step%128 == 0 && ctx.Err() != nil {
 				return Result{}
 			}
+			i := step
+			if m.ranked {
+				i = last - step
+			}
 			line := l.span(i, i)
-			matched := false
+			matched, whole := 0, true
 			if m.pattern != nil {
-				matched = m.pattern.MatchString(line)
+				if m.pattern.MatchString(line) {
+					matched = 1
+				}
 			} else {
 				for j, w := range m.words {
-					if strings.Contains(line, w) {
+					if at := strings.Index(line, w); at >= 0 {
 						seen[j] = true
-						matched = true
+						matched++
+						if m.ranked && whole {
+							whole = wholeWord(line, w, at)
+						}
 					}
 				}
 			}
-			if !matched {
+			if matched == 0 {
 				continue
 			}
 			r.Count++
+			if m.ranked {
+				if r.rank == nil {
+					r.rank = &ranking{}
+				}
+				r.rank.add(excerpt{s, i, matched, whole})
+				continue
+			}
 			if m.limit < 0 || m.limit > 0 && len(r.Hits) >= m.limit {
 				continue
 			}

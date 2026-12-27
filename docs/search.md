@@ -12,7 +12,25 @@ Each invocation takes a fresh snapshot of placed terminal panes on the selected 
 
 The default query is a case-insensitive literal. With `--words`, every term must occur in the same **pane**. Different terms can match different lines or sources. Single or double quotes group a phrase. Regex mode uses Go's regular expression syntax. CLI exit codes are 0 for matches, 1 for none, and 2 for errors including partial searches.
 
-The interactive picker uses word mode unless given `--regex`. Type to filter, use arrows to choose, Enter to jump and Esc to cancel. Ctrl+R rereads all selected panes and reuses the index for unchanged text. Typing during capture updates the pending query. A new query cancels the previous search. Enter is disabled until the current results are ready. Ctrl+S toggles tool context from a provider. The picker previews up to eight matching lines per pane. Use the CLI for complete output. The Rex action passes the originating client ID. On the command line use `--client ID` when the correct client is ambiguous.
+## Interactive search
+
+Type words or quoted phrases, or start with `--regex`. The top line shows matching panes, matching lines and query time after capture. Each result includes a highlighted excerpt. Wide terminals show a side-by-side preview with source and line numbers. Narrow terminals stack the preview below the list.
+
+**Best match** favors direct evidence over tool output alone. Within direct matches it compares the number of terms together on one line, then prefers pane names and paths, conversation text and terminal text in that order. Ties favor more whole-word lines, then more direct lines, then more total lines. An exact tie retains Rex order. Regex mode skips the whole-word comparison. A whole-word line has a standalone occurrence of each term found on that line. Repetitions on one line count once.
+
+| Keys | Action |
+| --- | --- |
+| ↑ / ↓ | Select a pane |
+| ← / → or Shift+Tab / Tab | Step through up to 24 of the strongest matching lines in this pane |
+| Ctrl+T | Toggle between best match and most matching lines |
+| Ctrl+R | Capture panes again and reuse unchanged text |
+| Ctrl+U | Clear the query |
+| Ctrl+S | Toggle tool output when a provider is configured |
+| Enter / Esc | Jump to the selected pane or close search |
+
+Typing during capture updates the pending query. A new query cancels the previous search. Enter is disabled until current results are ready. The Rex action passes the originating client ID. On the command line use `--client ID` when the correct client is ambiguous.
+
+Use the CLI without `--pick` for complete output in capture order.
 
 ## Optional conversation provider
 
