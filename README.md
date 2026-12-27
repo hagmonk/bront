@@ -62,8 +62,9 @@ go test -count=1 ./...
 go test -race ./...
 for suite in tests/*.lua internal/recovery/rexcli/*_test.lua; do lua "$suite" || exit 1; done
 sh tests/scratch.sh
+sh tests/mouse.sh
 ```
 
-The scratch test requires a Unix host with Rex, jq, awk and a shell. It creates and restarts a disposable server on a private socket. It exercises the bundled configuration, chunked scrollback search, a simulated Pi session and the recovery plan. The remaining tests require no Rex server.
+The scratch test requires a Unix host with Rex, jq, awk and a shell. It creates and restarts a disposable server on a private socket. It exercises the bundled configuration, chunked scrollback search, a simulated Pi session and the recovery plan. The mouse test also requires uv and an installed Python interpreter. It verifies native Rex clicks, wheel events and Kitty keyboard input on a separate private socket. The remaining tests require no Rex server.
 
 See [design decisions and related projects](docs/design.md).

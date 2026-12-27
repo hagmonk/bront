@@ -75,13 +75,17 @@ func (d *reading) step(delta int) {
 	}
 }
 
+func (d reading) first(i int) int {
+	if i == 0 {
+		return 0
+	}
+	return d.spots[i-1].through
+}
+
 func (d reading) current() (index, line, within int) {
 	index = sort.Search(len(d.spots), func(i int) bool { return d.spots[i].through > d.pos })
 	s := d.spots[index]
-	start := 0
-	if index > 0 {
-		start = d.spots[index-1].through
-	}
+	start := d.first(index)
 	per := (s.through - start) / s.repeats
 	return index, s.line + (d.pos-start)/per, (d.pos - start) % per
 }
@@ -130,10 +134,20 @@ func (p *picker) passages(w, h int) []string {
 		radius = 0
 	}
 	spots := d.spots
-	from, to := max(0, active-h), min(len(spots), active+h+1)
+	focus := active
+	if p.pin != nil {
+		focus = p.pin.spot
+	}
+	from, to := max(0, focus-2*h-2), min(len(spots), focus+2*h+3)
 	for from < to && !spots[from].src.content() {
 		from++
 	}
+	if from >= to {
+		return nil
+	}
+	p.frame.page = h
+	var anchors []scrollAnchor
+	cellsMap := pointerFrame{previewX: p.frame.previewX}
 	digits := 3
 	for _, s := range spots[from:to] {
 		digits = max(digits, len(strconv.Itoa(s.line+s.repeats+min(radius, h))))
@@ -159,6 +173,10 @@ func (p *picker) passages(w, h int) []string {
 			hi = min(hi, spots[i+1].line)
 		}
 		for j := max(lo, next); j < hi; j++ {
+			if j == s.line {
+				anchors = append(anchors, scrollAnchor{i, len(rows)})
+			}
+			pos := d.first(i)
 			n := j
 			selected := -1
 			var spans []interval
@@ -177,6 +195,13 @@ func (p *picker) passages(w, h int) []string {
 			raw := s.src.raw.span(n, n)
 			cells := max(1, width-ansi.StringWidth(suffix))
 			text := styledLine(raw, spans, selected, cells*min(4, max(1, h/2)), normal)
+			if selected >= 0 {
+				// The left clip can discard complete occurrences. Recover the
+				// first rendered ordinal from the active span that survived it.
+				if before, _, ok := strings.Cut(text, activeMark); ok {
+					pos = d.pos - strings.Count(before, mark)
+				}
+			}
 			wrapped := strings.Split(ansi.Wrap(text, cells, ""), "\n")
 			// Each row is drawn independently. Carry styles across a soft
 			// wrap, including a match split by a narrow viewport.
@@ -196,6 +221,9 @@ func (p *picker) passages(w, h int) []string {
 				if k == len(wrapped)-1 {
 					v += dim + suffix + reset
 				}
+				if len(spans) > 0 {
+					pos = cellsMap.markCells(gutter+v, len(rows), pos)
+				}
 				rows = append(rows, gutter+carry+v+reset)
 				if j := strings.LastIndex(v, "\x1b["); j >= 0 {
 					if end := strings.IndexByte(v[j:], 'm'); end >= 0 {
@@ -208,6 +236,30 @@ func (p *picker) passages(w, h int) []string {
 		prev = s.src
 	}
 	// Keep the current hit near the middle even near the end of a long log.
-	start := max(0, center-h/2)
-	return rows[start:min(start+h, len(rows))]
+	start := center - h/2
+	if p.pin != nil {
+		for _, a := range anchors {
+			if a.spot == focus {
+				start = a.offset + p.pin.offset
+				break
+			}
+		}
+	}
+	start = max(0, min(start, len(rows)-h))
+	end := min(start+h, len(rows))
+	// Rebase the next scroll on a nearby match. Scroll cost stays bounded
+	// by the viewport even thousands of rows from the active occurrence.
+	for _, a := range anchors {
+		p.frame.anchor = &scrollAnchor{a.spot, start - a.offset}
+		if a.offset >= start {
+			break
+		}
+	}
+	for _, t := range cellsMap.targets {
+		if t.y >= start && t.y < end {
+			t.y += p.frame.textY - start
+			p.frame.targets = append(p.frame.targets, t)
+		}
+	}
+	return rows[start:end]
 }

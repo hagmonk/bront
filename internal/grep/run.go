@@ -17,6 +17,8 @@ type options struct {
 	pick, json, panes         bool
 	dismiss                   bool
 	origin                    string
+	sort, order               string
+	input                     map[string]int
 }
 
 var ErrNoMatches = errors.New("no matches")
@@ -34,6 +36,9 @@ func Run(ctx context.Context, args []string) error {
 	var o options
 	f := flag.NewFlagSet("bront grep", flag.ContinueOnError)
 	f.BoolVar(&o.pick, "pick", false, "open the interactive picker")
+	f.StringVar(&o.sort, "sort", "relevance", "picker pane sort: relevance, lines, recent or oldest observed input")
+	f.StringVar(&o.order, "order", "best", "picker match order: best, newest or oldest")
+	f.Func("input-order", "Rex launcher input snapshot (internal)", o.parseInput)
 	f.BoolVar(&o.dismiss, "dismiss-on-blur", false, "close a floating picker when its pane loses focus")
 	f.StringVar(&o.origin, "origin-session", "", "session of the floating picker")
 	f.BoolVar(&o.json, "json", false, "print matches as JSON")
@@ -47,6 +52,9 @@ func Run(ctx context.Context, args []string) error {
 	f.StringVar(&o.client, "client", os.Getenv("REX_CLIENT"), "client ID to select the destination in")
 	f.StringVar(&o.provider, "provider", "", "optional local conversation provider executable")
 	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if err := o.validateSort(); err != nil {
 		return err
 	}
 	o.q.Text = strings.Join(f.Args(), " ")

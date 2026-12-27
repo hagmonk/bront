@@ -54,6 +54,7 @@ func strength(a, b excerpt) int {
 
 type ranking struct {
 	contentLines, repeats, support int
+	oldest, newest                 excerpt
 
 	hits                          []excerpt
 	whole, direct                 int
@@ -105,6 +106,14 @@ const previewLimit = 24
 
 func (r *ranking) add(h excerpt) {
 	if h.tier < metadata {
+		// Sources are scanned bottom-up. Keep both ends of the first
+		// matching source (screen before provider), outside the hit cap.
+		if r.newest.src == nil {
+			r.newest = h
+		}
+		if h.src == r.newest.src {
+			r.oldest = h
+		}
 		r.contentLines++
 		if h.tier >= output {
 			r.count(h)

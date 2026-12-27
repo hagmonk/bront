@@ -18,7 +18,21 @@ Type words or quoted phrases, or start with `--regex`. The picker searches each 
 
 The heading leads with a matching title or window name when available. **Project** comes from a recognizable checkout in the working directory, falling back to the directory name. When at least three quarters of results share a project value, the list drops that column to make room for longer titles. The preview shows the working directory beneath the title. Paths found in output stay in the excerpt. A suffix such as `8.2` identifies the second split of tab 8 in Rex layer order. Results use a blank separator when the whole list fits with spacing. Narrow terminals stack the preview below the list.
 
-The preview opens on the strongest matching field or excerpt. Lines appear in source order with a numbered gutter. Overlapping context is merged and gaps are marked with ⋯. Consecutive identical matches share a row marked ×N. Use the match keys to reach each occurrence, including repeats and multiple matches on a single line. The active occurrence is underlined and reversed. Bront preserves the text and indentation of the captured buffer, without replaying terminal escape sequences. Rex supplies no reliable timestamps for these lines.
+By default the preview opens on the strongest matching field or excerpt. Lines appear in source order with a numbered gutter. Overlapping context is merged and gaps are marked with ⋯. Consecutive identical matches share a row marked ×N. Use the match keys to reach each occurrence, including repeats and multiple matches on a single line. The active occurrence is underlined and reversed. Bront preserves the text and indentation of the captured buffer, without replaying terminal escape sequences. Rex supplies no reliable timestamps for these lines.
+
+### Mouse and ordering
+
+Click a result to select it. Double-click it to focus the live pane. Click a highlighted occurrence to select it, or click the query to move the caret. The wheel over the list moves one pane at a time. Over the preview it scrolls the rendered text one row at a time without changing the selected match. The same regions work when stacked. Match navigation recenters the preview. Keyboard shortcuts in the footer are clickable.
+
+Click the pane sort or the match order in the list heading to cycle them independently. To set defaults in Rex, edit the existing `grep` options and reload the configuration.
+
+```lua
+grep = { key = "ctrl+b>/", sort = "relevance", order = "newest" },
+```
+
+- `order` controls the excerpt, opening occurrence and next-match direction. `best` (default) uses the ranking evidence. `newest` starts at the last matching occurrence in the screen and steps backward. `oldest` starts at the first and steps forward. Context always reads in the original line order. When no screen lines match, provider text or the matching metadata supplies the preview.
+- `sort` orders panes by `relevance` (default), `lines`, `recent` or `oldest`. The last two use the last key observed by the optional reorder feature in each pane, typically Return. Unknown panes follow in relevance order. Observations start over on Rex configuration reload. The picker takes a snapshot of up to 12 KiB of recent block IDs when opened. No keystroke content is passed. Without observations the picker falls back to relevance and skips input sorting when cycling.
+- The CLI accepts `bront grep --pick --order newest --sort relevance`. Input observations come from the Rex launcher. Rex supplies no timestamps for individual scrollback lines.
 
 | Keys | Action |
 | --- | --- |
@@ -27,7 +41,9 @@ The preview opens on the strongest matching field or excerpt. Lines appear in so
 | Ctrl+N / Ctrl+P or F3 / Shift+F3 | Next / previous occurrence in the preview |
 | Ctrl+O | Toggle context or matches only |
 | Ctrl+L | Toggle compact or two-line results |
-| Ctrl+T | Sort by relevance or raw matching-line count |
+| Ctrl+T | Cycle pane sort, including observed input when available |
+| Ctrl+D | Cycle best match, newest first and oldest first |
+| PgUp / PgDn | Scroll the preview |
 | Ctrl+R | Capture panes again and reuse unchanged text |
 | Ctrl+U | Clear the query |
 | Ctrl+S | Toggle tool output when a provider is configured |

@@ -116,13 +116,23 @@ func (p *picker) list(w, h int) []string {
 	if stride == 3 {
 		size = len(p.results)
 	}
-	start := max(0, min(p.pos-size/2, len(p.results)-size))
+	p.top = max(0, min(p.top, p.pos, len(p.results)-size), p.pos-size+1)
+	start := p.top
+	p.frame.start, p.frame.stride = start, stride
 	search := p.results[0].rank != nil
 	criterion := "Relevance"
-	if p.byCount {
+	switch p.opts.sort {
+	case "lines":
 		criterion = "Most lines"
+	case "recent":
+		criterion = "Recent input"
+	case "oldest":
+		criterion = "Oldest input"
 	}
-	if !search {
+	if (p.opts.sort == "recent" || p.opts.sort == "oldest") && !p.opts.hasInput(p.results) {
+		criterion = "Relevance"
+	}
+	if !search && (p.opts.sort != "recent" && p.opts.sort != "oldest" || !p.opts.hasInput(p.results)) {
 		criterion = "Open panes"
 	}
 	countWidth, projectWidth := 0, 0
@@ -133,13 +143,31 @@ func (p *picker) list(w, h int) []string {
 		projectWidth = p.projectWidth(w)
 	}
 	field := max(1, w-3-countWidth-projectWidth)
-	title := accent + underline + criterion + reset + secondary + fmt.Sprintf("   Pane %d/%d", p.pos+1, len(p.results)) + reset
+	title := accent + underline + criterion + reset
+	if search || p.opts.hasInput(p.results) {
+		p.frame.controls = append(p.frame.controls, control{2, p.frame.body, len(criterion), "ctrl+t"})
+	}
+	if search {
+		label := "Best match"
+		switch p.opts.order {
+		case "newest":
+			label = "Newest first"
+		case "oldest":
+			label = "Oldest first"
+		}
+		if len(criterion)+len(label)+3 <= field {
+			p.frame.controls = append(p.frame.controls, control{5 + len(criterion), p.frame.body, len(label), "ctrl+d"})
+			title += "   " + accent + label + reset
+		}
+	}
+	title += secondary + fmt.Sprintf("   Pane %d/%d", p.pos+1, len(p.results)) + reset
 	title = "  " + pad(title, field)
 	if projectWidth != 0 {
 		title += secondary + "  " + pad("Project", projectWidth-2) + reset
 	}
 	if countWidth != 0 {
 		title += secondary + "  Lines" + reset
+		p.frame.controls = append(p.frame.controls, control{w - 6, p.frame.body, 5, "ctrl+t"})
 	}
 	out := []string{title}
 	for i := start; i < min(len(p.results), start+size); i++ {
@@ -175,6 +203,7 @@ func (p *picker) list(w, h int) []string {
 			out = append(out, bg+prefix+"  "+pad(p.excerpt(r, w-5, bg), w-5)+" "+reset)
 		}
 	}
+	p.frame.listHeight = min(h, len(out))
 	return out[:min(h, len(out))]
 }
 
@@ -191,7 +220,9 @@ func (p *picker) excerpt(r Result, w int, bg string) string {
 	best := r.rank.hits[0]
 	// A strong name is already visible in the heading. Spend the second
 	// line on supporting content unless it would hide the matching field.
-	if best.tier >= titleFragment && best.tier != projectName {
+	if edge, ok := p.edge(r); ok {
+		best = edge
+	} else if best.tier >= titleFragment && best.tier != projectName {
 		if r.rank.contentLines == 0 {
 			label := reason(best) + " match"
 			return secondary + italic + label + reset + bg + "  " + p.field(r.Cwd, normal, bg, w-len(label)-2)
@@ -227,8 +258,15 @@ func (p *picker) detail(w, h int) []string {
 		out = append(out, p.identity(r, "", w), p.field(r.Cwd, secondary, "", w))
 		if src := r.origin.screen; src != nil && h > 3 {
 			l := src.raw
-			out = append(out, secondary+italic+"End of scrollback"+reset)
-			for i := max(0, len(l.starts)-1-(h-len(out))); i < len(l.starts)-1; i++ {
+			p.frame.maxTail = max(0, len(l.starts)-1-(h-3))
+			p.tail = min(p.tail, p.frame.maxTail)
+			label := "End of scrollback"
+			if p.tail > 0 {
+				label = fmt.Sprintf("%d lines above end", p.tail)
+			}
+			out = append(out, secondary+italic+label+reset)
+			end := len(l.starts) - 1 - p.tail
+			for i := max(0, end-(h-len(out))); i < end; i++ {
 				out = append(out, p.field(l.span(i, i), normal, "", w))
 			}
 		}
@@ -262,6 +300,15 @@ func (p *picker) detail(w, h int) []string {
 	if titleHit {
 		heading = active(room)
 	}
+	for i, spot := range d.spots {
+		if spot.src.content() {
+			break
+		}
+		if spot.src.raw.text == name {
+			p.frame.markCells(heading, p.frame.previewY, d.first(i))
+			break
+		}
+	}
 	out = append(out, apart(heading, accent+position+reset, w))
 	if !titleHit && !src.content() {
 		label := sourceLabel(src)
@@ -284,5 +331,6 @@ func (p *picker) detail(w, h int) []string {
 		}
 		out = append(out, location, "")
 	}
+	p.frame.textY = p.frame.previewY + len(out)
 	return append(out, p.passages(w, h-len(out))...)
 }

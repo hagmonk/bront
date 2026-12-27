@@ -1,7 +1,7 @@
 -- Rank windows by the latest observed key in any of their live panes.
 -- No clock, key payloads, background process or focus tracking needed.
 return function(opts)
-  local sequence, latest = 0, {}
+  local sequence, latest = 0, opts.latest or {}
   local function observe(ctx)
     if ctx.block_id then
       sequence = sequence + 1

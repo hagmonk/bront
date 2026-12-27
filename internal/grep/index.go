@@ -43,6 +43,7 @@ type Index struct {
 
 type indexedPane struct {
 	Pane
+	captureIndex                int
 	header, screen, said, tools *source
 	metadata                    []*source
 }
@@ -97,10 +98,11 @@ func (x *Index) addPane(p Pane, screen string, previous *indexedPane) {
 		previous = &indexedPane{}
 	}
 	x.panes = append(x.panes, indexedPane{
-		Pane:     p,
-		header:   prepare("header", p.Header(), previous.header),
-		metadata: fields(p),
-		screen:   prepare("screen", screen, previous.screen),
+		captureIndex: len(x.panes),
+		Pane:         p,
+		header:       prepare("header", p.Header(), previous.header),
+		metadata:     fields(p),
+		screen:       prepare("screen", screen, previous.screen),
 	})
 }
 

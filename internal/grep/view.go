@@ -23,8 +23,9 @@ const (
 	italic     = "\x1b[3m"
 	underline  = "\x1b[4m"
 	selected   = "\x1b[48;2;19;56;57m"
-	mark       = "\x1b[22;23;1;38;2;234;182;118m"
-	activeMark = "\x1b[22;23;1;4;7;38;2;234;182;118;40m"
+	markPrefix = "\x1b[22;23;1;"
+	mark       = markPrefix + "38;2;234;182;118m"
+	activeMark = markPrefix + "4;7;38;2;234;182;118;40m"
 	sep        = dim + "  ·  " + reset
 )
 
@@ -76,10 +77,12 @@ func (p *picker) prompt(w int) (string, int) {
 	if w < 14 {
 		label = ""
 	}
+	p.frame.promptX = ansi.StringWidth(label)
 	width := max(1, w-ansi.StringWidth(label+status)-1)
 	left := plain(p.q.Text[:p.cursor])
 	if cells := ansi.StringWidth(left); cells > width {
 		left = "…" + ansi.TruncateLeft(left, cells-width+1, "")
+		p.frame.hidden = cells - ansi.StringWidth(left)
 	}
 	x := ansi.StringWidth(label + left)
 	body := label + left + fit(plain(p.q.Text[p.cursor:]), width-ansi.StringWidth(left))
@@ -104,15 +107,19 @@ func (p *picker) body(w, h int) []string {
 		if h >= 10 && p.results[0].rank != nil {
 			top = max(3, (h-1)/2)
 		}
+		p.frame.listWidth = w
 		out := p.list(w, top)
 		if top < h {
 			out = append(out, "")
+			p.frame.previewY = p.frame.body + len(out)
 			out = append(out, p.detail(w, h-len(out))...)
 		}
 		return out
 	}
 	left := min(92, w*44/100)
 	right := w - left - 5
+	p.frame.listWidth = left
+	p.frame.previewX, p.frame.previewY = left+5, p.frame.body
 	a, b := p.list(left, h), p.detail(right, h)
 	out := make([]string, h)
 	for i := range out {
@@ -131,28 +138,42 @@ func (p *picker) body(w, h int) []string {
 func key(k, desc string) string { return primary + bold + k + reset + normal + " " + desc + reset }
 
 func (p *picker) footer(w int) string {
+	var labels []string
+	x := 2
+	button := func(k, desc, action string) {
+		label := key(k, desc)
+		n := ansi.StringWidth(label)
+		if x+n > w && len(labels) > 0 {
+			return
+		}
+		labels = append(labels, label)
+		switch k {
+		case "↑↓":
+			p.frame.controls = append(p.frame.controls, control{x, p.height - 1, 1, "up"})
+			x++
+			n--
+		case "Ctrl+N/P":
+			p.frame.controls = append(p.frame.controls, control{x + 7, p.height - 1, 1, "ctrl+p"})
+		}
+		p.frame.controls = append(p.frame.controls, control{x, p.height - 1, n, action})
+		x += n + ansi.StringWidth(sep)
+	}
 	if p.help {
-		return "  " + key("Esc", "Back to results")
-	}
-	labels := []string{key("↑↓", "Pane"), key("Enter", "Focus pane"), key("Esc", "Close"), key("F1", "Help")}
-	if w >= 76 {
-		labels = append(labels, key("Ctrl+N/P", "Matches"))
-	}
-	if w >= 105 {
-		labels = append(labels, key("Ctrl+T", "Sort"))
-	}
-	if w >= 132 {
+		button("Esc", "Back to results", "esc")
+	} else {
+		button("↑↓", "Pane", "down")
+		button("Enter", "Focus pane", "enter")
+		button("Esc", "Close", "esc")
+		button("F1", "Help", "f1")
+		button("Ctrl+N/P", "Matches", "ctrl+n")
+		button("Ctrl+D", "Order", "ctrl+d")
+		button("Ctrl+T", "Sort", "ctrl+t")
 		view := "Matches only"
 		if p.only {
 			view = "Context"
 		}
-		labels = append(labels, key("Ctrl+O", view))
-	}
-	if w >= 155 {
-		labels = append(labels, key("Ctrl+L", "Density"))
-	}
-	for len(labels) > 1 && ansi.StringWidth(strings.Join(labels, sep))+2 > w {
-		labels = labels[:len(labels)-1]
+		button("Ctrl+O", view, "ctrl+o")
+		button("Ctrl+L", "Density", "ctrl+l")
 	}
 	return "  " + strings.Join(labels, sep)
 }
@@ -164,8 +185,12 @@ func (p *picker) info() []string {
 		key("↑ ↓", "Select pane") + sep + key("Enter", "Focus live pane at its existing scroll position"),
 		key("Ctrl+N / Ctrl+P", "Next / previous occurrence in the snapshot (also F3 / Shift+F3)"),
 		key("Ctrl+O", "Context or matches only") + sep + key("Ctrl+L", "Compact or two lines per result"),
-		key("Ctrl+T", "Relevance or raw line count") + sep + key("Ctrl+R", "Refresh panes"),
+		key("Ctrl+T", "Pane sort · relevance, lines, observed input") + sep + key("Ctrl+R", "Refresh panes"),
 	}
+	lines = append(lines, key("Ctrl+D", "Best match, newest first or oldest first"),
+		key("Click", "Select a pane or match. Double-click a pane to focus."),
+		key("Wheel", "Select panes on the left, scroll text on the right"),
+		key("PgUp / PgDn", "Scroll preview"))
 	if p.opts.provider != "" {
 		lines = append(lines, key("Ctrl+S", "Toggle tool output"))
 	}
@@ -202,16 +227,20 @@ func (p *picker) info() []string {
 
 func (p *picker) View() tea.View {
 	w, h := max(1, p.width-1), max(1, p.height)
+	p.frame = pointerFrame{}
 	prompt, x := p.prompt(w)
 	lines := []string{prompt}
 	if h > 6 {
 		lines = append(lines, "")
 	}
 	room := max(0, h-len(lines)-1)
+	p.frame.body, p.frame.room = len(lines), room
 	if room > 0 {
 		var body []string
 		if p.help {
 			body = p.info()
+			p.helpTop = max(0, min(len(body)-room, p.helpTop))
+			body = body[p.helpTop:]
 		} else {
 			body = p.body(w, room)
 		}
@@ -226,6 +255,7 @@ func (p *picker) View() tea.View {
 	}
 	v := tea.NewView(strings.Join(lines[:min(len(lines), h)], "\n"))
 	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
 	if !p.help {
 		v.Cursor = tea.NewCursor(x, 0)
 		v.Cursor.Shape = tea.CursorBar
