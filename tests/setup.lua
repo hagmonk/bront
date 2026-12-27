@@ -12,10 +12,10 @@ rex = {
 }
 local bront = require("bront")
 assert(not next(actions))
-bront.setup{ launch=false, grep=false, navigation=false, recover=false, reorder=false }
+bront.setup{ launch=false, grep=false, navigation=false, recover=false, reorder=false, cleanup=false }
 assert(not next(actions) and not next(keys))
 bront.setup{}
-assert(actions.bront_split and actions.bront_tab and actions.bront_back and actions.bront_forward and actions.bront_grep)
+assert(actions.bront_close_empty and actions.bront_split and actions.bront_tab and actions.bront_back and actions.bront_forward and actions.bront_grep)
 assert(not actions.bront_reorder and not actions.bront_audit and not next(keys))
 actions = {}
 bront.setup{

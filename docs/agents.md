@@ -13,7 +13,7 @@ Here and below, substitute the full executable path for `bront`. The following i
 
 ```sh
 set -e
-tag=v0.1.1
+tag=v0.2.0
 name=bront-$tag-darwin-arm64
 cd "$(mktemp -d)"
 gh release download "$tag" --repo hagmonk/bront -p "$name.tar.gz" -p SHA256SUMS
@@ -34,10 +34,20 @@ bront settings search_key=
 
 Each write updates the named fields together and prints the resulting settings. The last example clears the shortcut while keeping search in the palette. Quote key sequences to prevent shell redirection.
 
-- Feature booleans take `true` or `false`. Defaults are `search=true launch=true navigation=true reorder=false audit=false yolo=false`. Enabling reorder observes Enter. Audit only exposes the coverage check.
+- Feature booleans take `true` or `false`. Defaults are `search=true launch=true navigation=true cleanup=true reorder=false audit=false yolo=false`. Cleanup exposes a manual review action. Enabling reorder observes Enter. Audit only exposes the coverage check.
 - `sort` accepts `relevance`, `lines`, `recent` or `oldest`. The last two require `reorder=true`. `order` accepts `best`, `newest` or `oldest`.
 - Shortcuts are `search_key`, `split_key`, `tab_key`, `back_key`, `forward_key` and `reorder_key`. All start empty.
 - Keep `yolo` unchanged unless explicitly requested. It bypasses supported agents' approval prompts and disables the Codex sandbox. A fork creates a persistent conversation. Never retry an ambiguous fork automatically.
+
+## Preview empty sessions
+
+With cleanup enabled, request the read-only list from the intended server.
+
+```sh
+rex --autostart=false api call client.action '{"action":"bront_close_empty","args":{"preview":true}}'
+```
+
+Read `result.count`, `result.sessions` and `result.skipped`. Each candidate includes the full session ID, label and revision. An empty collection may encode as `{}`. This snapshot can become stale. Use [Close empty sessions](navigation.md#close-empty-sessions) for interactive review and revalidation.
 
 ## Inspect panes
 

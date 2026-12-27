@@ -48,7 +48,16 @@ func parse(text string) (before, after string, b stanza, err error) {
 	}
 	_, raw, _ := strings.Cut(body, ".managed([=[")
 	raw, _, _ = strings.Cut(raw, "]=])")
-	if json.Unmarshal([]byte(raw), &b) != nil || b.Binary == "" || begin+body+end != b.render() {
+	if json.Unmarshal([]byte(raw), &b) != nil || b.Binary == "" {
+		return "", "", b, invalid
+	}
+	// v0.1.x had no cleanup setting. Accept only its exact generated form.
+	rendered := b.render()
+	if begin+body+end != rendered {
+		if begin+body+end == strings.Replace(rendered, `"cleanup":false,`, "", 1) {
+			b.Settings.Cleanup = true
+			return before, after, b, nil
+		}
 		return "", "", b, invalid
 	}
 	return before, after, b, nil

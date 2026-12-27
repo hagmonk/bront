@@ -45,6 +45,7 @@ func newPreferences(initial Settings, save func(Settings) error) *preferences {
 		{"", "Launch and fork", "Open a new split or tab from this pane", &d.Launch, nil, nil},
 		{"", "Back and forward", "Skip splits in the same tab", &d.Navigation, nil, nil},
 		{"", "Reorder tabs", "Observe Enter to track recent input", &d.Reorder, nil, nil},
+		{"", "Session cleanup", "Review and close empty sessions", &d.Cleanup, nil, nil},
 		{"", "Recovery audit", "Check coverage without restoring", &d.Audit, nil, nil},
 		{"", "Skip permissions", "Bypass checks for supported agents", &d.Yolo, nil, nil},
 		{"Search defaults", "Sort panes by", "Input sorting requires Reorder tabs", nil, &d.Sort, []string{"relevance", "lines", "recent", "oldest"}},

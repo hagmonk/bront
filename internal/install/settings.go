@@ -12,6 +12,7 @@ type Settings struct {
 	Search     bool   `json:"search"`
 	Launch     bool   `json:"launch"`
 	Navigation bool   `json:"navigation"`
+	Cleanup    bool   `json:"cleanup"`
 	Reorder    bool   `json:"reorder"`
 	Audit      bool   `json:"audit"`
 	Yolo       bool   `json:"yolo"`
@@ -26,7 +27,7 @@ type Settings struct {
 }
 
 func defaults() Settings {
-	return Settings{Search: true, Launch: true, Navigation: true, Sort: "relevance", Order: "best"}
+	return Settings{Search: true, Launch: true, Navigation: true, Cleanup: true, Sort: "relevance", Order: "best"}
 }
 
 func (s Settings) validate() error {

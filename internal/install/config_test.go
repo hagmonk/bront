@@ -25,6 +25,26 @@ func TestManagedRoundTrip(t *testing.T) {
 		}
 	}
 }
+func TestUpgradeFromBeforeCleanup(t *testing.T) {
+	dir := t.TempDir()
+	b := stanza{Binary: filepath.Join(dir, "bront"), Config: filepath.Join(dir, "init.lua"), Settings: defaults()}
+	b.Settings.SearchKey = "ctrl+b>/"
+	b.Settings.Navigation = false
+	b.Settings.Yolo = true
+	legacy := strings.Replace(b.render(), `"cleanup":true,`, "", 1)
+	_, _, got, err := parse(legacy)
+	if err != nil || got != b {
+		t.Fatal(got, err)
+	}
+	if err = got.Settings.apply([]string{"cleanup=false"}); err != nil {
+		t.Fatal(err)
+	}
+	_, _, saved, err := parse(got.render())
+	if err != nil || saved.Settings.Cleanup {
+		t.Fatal("cleanup opt-out lost", err)
+	}
+}
+
 func TestSettings(t *testing.T) {
 	s := defaults()
 	if err := s.apply([]string{"order=newest", "search_key=ctrl+b>/", "navigation=false"}); err != nil {

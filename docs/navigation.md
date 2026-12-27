@@ -1,6 +1,6 @@
-# Tab history and input order
+# Tab history, input order and session cleanup
 
-The navigation and reorder modules work independently. Each installs actions in
+Navigation, reorder and cleanup work independently. Each installs actions in
 the Rex command palette when enabled. Bindings are optional. For example, the
 navigation options can map Back and Forward to these shortcuts.
 
@@ -35,6 +35,16 @@ same press continues to the next live stop. Failures unrelated to deletion
 remain visible. The actions target an app client. From the CLI, select one
 with `-C` when invoking client actions. Separate CLI connections have separate
 client IDs, so use the app for a continuous history.
+
+## Close empty sessions
+
+Choose **Bront · Close empty sessions** in the Rex command palette. The [multi-select picker](https://www.superlogical.com/rex/docs/customize/custom-ui) starts with every eligible session checked. Uncheck any you want to keep. Choose **Close selected** (⌘Return on Mac) to confirm, or press **Esc** to cancel. Treat closing an empty session as permanent.
+
+Bront considers only sessions on this server with zero tabs and zero blocks. A detached block can be running even if its session looks empty. A blank shell, a hidden layer or a non-terminal block also keeps its session.
+
+Before closing each selected session, Bront rechecks its full ID, revision, label, windows and block list. Changed or unavailable sessions are skipped. Rex has separate block-list and destroy calls, so another client can still add a block between the final check and close. Avoid adding panes to selected sessions during cleanup.
+
+**Session cleanup** in Preferences controls the palette action. It has no default shortcut and never runs automatically. In a manual Lua setup, set `cleanup = false` to hide it or `cleanup = {key = "ctrl+shift+e"}` to assign an unused shortcut.
 
 ## Reorder
 

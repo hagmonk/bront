@@ -47,10 +47,41 @@ for action in bront_split bront_tab; do
   args=$(jq -nc --arg s "$sid" --arg b "$bid" --arg a "$action" '{session_id:$s,block_id:$b,action:$a}')
   rx api call client.action "$args" >/dev/null
 done
-rx session kill "$sid" >/dev/null
+# Keep a placed block, a detached block and a session that acquires a block
+# while the picker is open. Only the genuinely empty session should close.
+empty=$(rx api call session.create '{"label":"Empty"}' | jq -er .session_id)
+busy=$(rx api call session.create '{"label":"Busy"}' | jq -er .session_id)
+hidden=$(rx api call session.create '{"label":"Detached"}' | jq -er .session_id)
+rx do -s "$hidden" -e '
+  local id=rex.args.id
+  assert(rex.call("session.attach",{session_id=id}))
+  assert(rex.call("session.new_block",{session_id=id,flavor="com.superlogical.terminal.shell",
+    options={command={"/bin/cat"}}}))
+' id="$hidden"
 cp "$tmp/installed" "$REX_CONFIG"
-"$b" settings | jq -e '.search and .launch and .navigation and (.yolo or .audit or .reorder | not)' >/dev/null
-"$b" settings search=false launch=false navigation=false | jq -e '.search==false' >/dev/null
+cat >> "$REX_CONFIG" <<LUA
+rex.ui.pick = function(opts)
+  if not opts.multiple then
+    assert(#opts.items==1 and opts.items[1].id=="$busy")
+    return nil,"cancelled"
+  end
+  assert(#opts.items==2 and opts.items[1].id=="$empty" and opts.items[2].id=="$busy")
+  assert(rex.call("session.new_block",{session_id="$busy",flavor="com.superlogical.terminal.shell",
+    options={command={"/bin/cat"}}}))
+  return {"$busy","$empty"}
+end
+LUA
+rx config reload >/dev/null
+rx api call client.action '{"action":"bront_close_empty","args":{"preview":true}}' |
+  jq -e '.result.count==2 and .result.skipped==0' >/dev/null
+rx api call client.action '{"action":"bront_close_empty"}' |
+  jq -e '.result.closed==1 and .result.skipped==1' >/dev/null
+rx ls --json | jq -e --arg a "$sid" --arg b "$busy" --arg c "$hidden" \
+  '([.sessions[].session_id]|sort)==([$a,$b,$c]|sort)' >/dev/null
+rx session kill "$sid" "$busy" "$hidden" >/dev/null
+cp "$tmp/installed" "$REX_CONFIG"
+"$b" settings | jq -e '.search and .launch and .navigation and .cleanup and (.yolo or .audit or .reorder | not)' >/dev/null
+"$b" settings search=false launch=false navigation=false cleanup=false | jq -e '.search==false' >/dev/null
 rx keymap --json | jq -e '[.actions[].name|select(startswith("bront_"))]==["bront_preferences"]' >/dev/null
 "$b" settings search=true order=newest 'search_key=ctrl+b>/' >"$tmp/options"
 "$b" install

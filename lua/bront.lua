@@ -19,6 +19,7 @@ local function setup(config)
   enable("grep", true)
   enable("launch", true)
   enable("navigation", true)
+  enable("cleanup", true)
   enable("reorder", false)
   enable("recover", false)
 end
@@ -36,6 +37,7 @@ local function managed(json)
     navigation = p.navigation and {back_key=key(p.back_key), forward_key=key(p.forward_key)},
     reorder = p.reorder and {reorder_key=key(p.reorder_key)},
     recover = p.audit,
+    cleanup = p.cleanup,
   }
   rex.action{
     name = "bront_preferences", title = "Bront · Preferences…",
