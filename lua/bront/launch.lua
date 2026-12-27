@@ -1,0 +1,172 @@
+-- Launch from the block that invoked the action, even if focus moves in the picker.
+local terminal = "com.superlogical.terminal"
+local agents = {
+  { id = "pi", name = "Pi", fork = { "pi", "--fork" } },
+  { id = "hermes", name = "Hermes", draft = "/branch" },
+  { id = "agy", name = "Antigravity", draft = "/fork" },
+  { id = "claude", name = "Claude Code", fork = { "claude", "--fork-session", "--resume" } },
+  { id = "codex", name = "Codex", fork = { "codex", "fork" } },
+}
+local known = {}
+for _, agent in ipairs(agents) do known[agent.id] = agent end
+
+local function recognize(proc)
+  for _, field in ipairs({ "script", "invoked_path", "argv0", "name", "path" }) do
+    local path = (proc[field] or ""):lower():gsub("\\", "/")
+    local base = (path:match("[^/]+$") or ""):gsub("%.exe$", ""):gsub("%.cmd$", ""):gsub("%.js$", "")
+    if known[base] then return base end
+    if base == "hermes-tui" then return "hermes" end
+    if path:match("/@anthropic%-ai/claude%-code/cli%.js$") then return "claude" end
+    if path:match("/pi%-coding%-agent/dist/cli%.js$") then return "pi" end
+  end
+end
+
+local function identify(opts, scope)
+  local result = rex.exec({ opts.binary, "identify", "--session", scope.session_id,
+                            "--block", scope.block_id }, { timeout = 5 })
+  if result and result.ok then
+    local decoded = rex.json.decode(result.stdout)
+    if type(decoded) == "table" and known[decoded.agent] then return decoded end
+  end
+  return {}
+end
+
+local function inspect(opts, scope)
+  local found = identify(opts, scope)
+  local process = assert(rex.block.call(terminal, "process", scope))
+  local fg = process.foreground or {}
+  local active, cwd = recognize(fg), fg.cwd
+  local detected = active
+  for _, ancestor in ipairs(process.ancestors or {}) do
+    detected = detected or recognize(ancestor)
+    cwd = cwd or ancestor.cwd
+  end
+  local agent = detected or found.agent
+  return {
+    agent = agent, id = agent == found.agent and not found.reason and found.id or nil,
+    cwd = cwd or (agent == found.agent and found.cwd or nil), foreground = fg,
+    -- Never type into an agent's child process, such as an editor or shell.
+    direct = active ~= nil,
+  }
+end
+
+local function uuid(s)
+  if type(s) ~= "string" then return false end
+  local a,b,c,d,e = s:match("^(%x+)%-(%x+)%-(%x+)%-(%x+)%-(%x+)$")
+  return a and #a == 8 and #b == 4 and #c == 4 and #d == 4 and #e == 12
+end
+
+local function answer(value, why, detail)
+  if value or why == "cancelled" or why == "timeout" then return value end
+  error(detail or why or "No picker available", 0)
+end
+
+local function fork_command(agent, id)
+  local argv = {}
+  for i, arg in ipairs(agent.fork) do argv[i] = arg end
+  if id then argv[#argv+1] = id end
+  return argv
+end
+
+local function create(scope, tab, label, cwd, command)
+  local layout = rex.layout.block{
+    flavor = terminal .. ".shell", label = label,
+    options = { cwd = cwd, command = command },
+  }
+  if tab then
+    return assert(rex.session.new_window{
+      session_id = scope.session_id, window_label = label, focus = true, layout = layout,
+    })
+  end
+  local size = assert(rex.block.call(terminal, "size", scope))
+  local w, h = size.cell_width_px or 0, size.cell_height_px or 0
+  if w == 0 or h == 0 then w, h = 1, 2 end
+  return assert(rex.session.new_split{
+    session_id = scope.session_id, anchor_id = scope.block_id, focus = true,
+    direction = size.columns * w >= size.rows * h and "horizontal" or "vertical",
+    side = "after", layout = layout,
+  })
+end
+
+local function launch(opts, ctx, tab)
+  local scope = { session_id = ctx.session_id, block_id = ctx.block_id }
+  assert(scope.session_id and scope.block_id, "Select a terminal pane first")
+  local source = inspect(opts, scope)
+  local current = known[source.agent]
+  local items, choices = {}, {}
+  local function offer(id, title, label, command, subtitle)
+    items[#items+1] = { id = id, title = title, subtitle = subtitle }
+    choices[id] = { label = label, command = command }
+  end
+  if current then
+    offer("same", "New " .. current.name, current.name, { current.id }, "Start a fresh conversation")
+    if current.fork and uuid(source.id) then
+      offer("fork", "Fork this " .. current.name .. " conversation", current.name .. " fork",
+            fork_command(current, source.id))
+    elseif current.draft and source.direct then
+      offer("draft", "Insert " .. current.draft .. " in this pane", nil, nil,
+            "Fork in place. Start at an empty prompt, then review and send.")
+    end
+  end
+  offer("shell", "Shell", "Shell")
+  for _, agent in ipairs(agents) do
+    if agent ~= current then offer(agent.id, "New " .. agent.name, agent.name, { agent.id }) end
+  end
+  for _, agent in ipairs(agents) do
+    if agent.fork then
+      local prompt = agent.id == "pi" and " by ID…" or "…"
+      offer("pick_" .. agent.id, "Fork a " .. agent.name .. " conversation" .. prompt,
+            agent.name .. " fork", fork_command(agent))
+    end
+  end
+  for i, program in ipairs(opts.programs or {}) do
+    if program.command then offer("custom_" .. i, program.title, program.title, program.command) end
+    if program.fork and (not program.match or program.match(source)) then
+      offer("custom_fork_" .. i, "Fork " .. program.title, program.title .. " fork", program.fork)
+    end
+  end
+
+  local selected = answer(rex.ui.pick{
+    title = tab and "Open in a new tab" or "Open in a split pane", items = items,
+  })
+  if not selected then return end
+  local choice = assert(choices[selected], "Unknown program")
+  local command = choice.command
+  if selected == "pick_pi" then
+    local id = answer(rex.ui.input{ title = "Pi session UUID", confirm = "Fork" })
+    if not id then return end
+    assert(uuid(id), "Enter the full Pi session UUID")
+    command = fork_command(known.pi, id)
+  elseif selected == "fork" or selected == "draft" or type(command) == "function" then
+    local now = inspect(opts, scope)
+    assert(source.foreground.pid and now.foreground.pid == source.foreground.pid and
+           now.agent == source.agent and now.id == source.id and now.cwd == source.cwd,
+           "The source changed. Open the picker again.")
+    if selected == "draft" then
+      assert(now.direct, "The agent is no longer in the foreground")
+      return assert(rex.block.call(terminal, "input", {
+        session_id = scope.session_id, block_id = scope.block_id,
+        parts = { { paste = current.draft } },
+      }))
+    end
+    if type(command) == "function" then
+      command = command(now)
+      if command == nil then return end
+    end
+  end
+  if selected ~= "shell" then
+    assert(type(command) == "table" and type(command[1]) == "string" and command[1] ~= "",
+           "Provide a command as an argument list")
+    for _, arg in ipairs(command) do assert(type(arg) == "string", "Invalid command argument") end
+  end
+  return create(scope, tab, choice.label, source.cwd, command)
+end
+
+return function(opts)
+  rex.action{ name = "bront_split", title = "Bront · Launch or fork in a split…",
+              run = function(ctx) return launch(opts, ctx, false) end }
+  rex.action{ name = "bront_tab", title = "Bront · Launch or fork in a tab…",
+              run = function(ctx) return launch(opts, ctx, true) end }
+  if opts.split_key then rex.bind(opts.split_key, "bront_split") end
+  if opts.tab_key then rex.bind(opts.tab_key, "bront_tab") end
+end

@@ -1,0 +1,109 @@
+-- Run from the project root with lua tests/launch.lua. No real terminal calls.
+local setup = dofile("lua/bront/launch.lua")
+local actions, keys = {}, {}
+local ctx = { session_id = "session:source", block_id = "block:source" }
+local id = "01234567-89ab-4def-82ab-0123456789ab"
+local cwd = [[C:\project with spaces\example]]
+local fg, parent, identity, choose, entered, seen, change, pending
+local function result(kind)
+  return function(args)
+    assert(args.session_id == ctx.session_id)
+    assert(args.focus == true and args.layout.options.cwd == cwd)
+    if kind == "split" then assert(args.anchor_id == ctx.block_id) end
+    args.kind = kind
+    return args
+  end
+end
+rex = {
+  action = function(action) actions[action.name] = action.run end,
+  bind = function(key, action) keys[key] = action end,
+  session = {new_split = result("split"), new_window = result("tab")},
+  exec = function(argv)
+    assert(table.concat(argv, " ") == "bront identify --session session:source --block block:source")
+    if identity then return {ok = true, stdout = "identity"} end
+    return nil, "not installed"
+  end,
+  json = { decode = function() return identity end },
+  layout = {block = function(args) return args end},
+  ui = {
+    pick = function(args)
+      seen = {}
+      for _, item in ipairs(args.items) do
+        assert(not seen[item.id])
+        seen[item.id] = item.title
+      end
+      if change then change() end
+      if choose then
+        assert(seen[choose], "missing choice " .. choose)
+        return choose
+      end
+      return nil, "cancelled"
+    end,
+    input = function()
+      if entered then return entered end
+      return nil, "cancelled"
+    end,
+  },
+  block = {call = function(creator, method, args)
+    assert(creator == "com.superlogical.terminal")
+    assert(args.session_id == ctx.session_id and args.block_id == ctx.block_id)
+    if method == "process" then return {foreground = fg, ancestors = {parent}} end
+    if method == "size" then return {columns = 80, rows = 50} end
+    assert(method == "input" and #args.parts == 1)
+    local part = args.parts[1]
+    assert(part.paste and not part.key and not part.text)
+    pending = pending .. part.paste
+    return {bytes_written = #part.paste}
+  end},
+}
+setup{binary = "bront"}
+assert(next(keys) == nil)
+setup{
+  binary = "bront", split_key = "cmd+enter", tab_key = "cmd+t",
+  programs = {{
+    title = "Editor", command = {"editor"},
+    match = function(source) return source.foreground.name == "editor" end,
+    fork = function(source) return {"editor", "clone", source.cwd} end,
+  }},
+}
+assert(keys["cmd+enter"] == "bront_split" and keys["cmd+t"] == "bront_tab")
+
+local function run(name, selection, agent, conversation, tab)
+  fg = {name = name, pid = 7, cwd = cwd}
+  identity = agent and {agent = agent, id = conversation}
+  choose = selection
+  return actions[tab and "bront_tab" or "bront_split"](ctx)
+end
+local function command(r) return table.concat(r.layout.options.command, " ") end
+local a = run("codex.exe", "fork", "codex", id)
+assert(command(a) == "codex fork " .. id and a.kind == "split" and a.direction == "vertical")
+local b = run("claude", "fork", "claude", id, true)
+assert(command(b) == "claude --fork-session --resume " .. id and b.kind == "tab")
+assert(command(run("PI.CMD", "fork", "pi", id)) == "pi --fork " .. id)
+assert(command(run("pi", "same")) == "pi" and not seen.fork)
+assert(command(run("sh", "pick_codex")) == "codex fork")
+assert(command(run("sh", "pick_claude")) == "claude --fork-session --resume")
+assert(run("sh", "pick_pi") == nil)
+entered = "--session"
+assert(not pcall(run, "sh", "pick_pi"))
+entered = id
+assert(command(run("sh", "pick_pi")) == "pi --fork " .. id)
+assert(run("sh", "shell").layout.options.command == nil)
+assert(run("codex", nil, "codex", "--last") == nil and not seen.fork)
+assert(run("codex", nil, "claude", id) == nil and not seen.fork)
+assert(run("sh") == nil and seen.custom_1 and not seen.custom_fork_1)
+assert(run("editor", "custom_fork_1").layout.options.command[3] == cwd)
+
+pending = "draft "
+run("hermes-tui", "draft")
+assert(pending == "draft /branch")
+run("agy", "draft")
+assert(pending == "draft /branch/fork")
+parent = {name = "agy"}
+assert(run("editor") == nil and not seen.draft)
+parent = nil
+change = function() fg = {name = "sh", pid = 8, cwd = cwd} end
+assert(not pcall(run, "agy", "draft") and pending == "draft /branch/fork")
+change = function() identity = {agent = "pi", id = "different"} end
+assert(not pcall(run, "pi", "fork", "pi", id))
+print("launch tests passed")

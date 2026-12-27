@@ -1,0 +1,56 @@
+#!/bin/sh
+# Integration test for the real Rex CLI on a private, disposable Unix socket.
+set -eu
+unset REX_BLOCK REX_CLIENT REX_SERVER REX_CONFIG
+BRONT_REX=$(command -v rex)
+export BRONT_REX
+tmp=$(mktemp -d /tmp/bront-test.XXXXXXXX)
+BRONT_SOCKET=unix://$tmp/test.sock
+export BRONT_SOCKET
+cleanup() {
+  "$BRONT_REX" --autostart=false -S "$BRONT_SOCKET" server stop --state-dir "$tmp/state" >/dev/null || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+go build -o "$tmp/bront" ./cmd/bront
+"$tmp/bront" lua > "$tmp/bront.lua"
+cat > "$tmp/init.lua" <<EOF
+dofile("$tmp/bront.lua").setup{
+ binary = "$tmp/bront",
+ grep = {key = "ctrl+b>/"},
+ navigation = {back_key = "alt+cmd+[", forward_key = "alt+cmd+]"},
+ launch = {split_key = "cmd+enter", tab_key = "cmd+t"},
+ reorder = {input_keys = {"enter"}, reorder_key = "ctrl+shift+o"},
+ recover = true,
+}
+EOF
+"$BRONT_REX" --autostart=false config check "$tmp/init.lua" --json | jq -e '(.diagnostics | length) == 0 and (.actions | length) == 7 and (.bindings | length) == 7' >/dev/null
+cat > "$tmp/rex" <<'EOF'
+#!/bin/sh
+exec "$BRONT_REX" -S "$BRONT_SOCKET" "$@"
+EOF
+chmod +x "$tmp/rex"
+export PATH="$tmp:$PATH"
+cat > "$tmp/fake.go" <<'EOF'
+package main
+import ("os"; "io")
+func main(){io.Copy(io.Discard,os.Stdin)}
+EOF
+go build -o "$tmp/pi" "$tmp/fake.go"
+id=12345678-1234-1234-1234-123456789abc
+rex server start --config "$tmp/init.lua" --state-dir "$tmp/state" >/dev/null
+created=$(rex --autostart=false new Bront --json --shell=none -- "$tmp/pi" --session "$id")
+sid=$(printf '%s' "$created" | jq -er .session_id)
+bid=$(printf '%s' "$created" | jq -er '.initial_windows[0].block_ids[0]')
+rex --autostart=false run -s "$sid" -b "$bid" --split=below --shell=none --focus=false --wait --keep-open -- /bin/sh -c \
+  'awk "BEGIN {for(i=1;i<=20000;i++) print i, \"scrollback payload for Bront test\"; print \"end marker\"}"' >/dev/null
+bront grep --session "$sid" --words --json 'Bront "end marker" "1 scrollback"' > "$tmp/results"
+jq -e 'length == 1 and .[0].count > 2' "$tmp/results" >/dev/null
+bront identify --session "$sid" --block "$bid" | jq -e --arg id "$id" '.agent == "pi" and .id == $id' >/dev/null
+bront recover snapshot --state-dir "$tmp/backup"
+rex --autostart=false server stop --state-dir "$tmp/state" >/dev/null
+rex server start --config "$tmp/init.lua" --state-dir "$tmp/state" >/dev/null
+bront recover restore --state-dir "$tmp/backup" > "$tmp/plan"
+grep -F "$bid" "$tmp/plan" | grep -F 'would resume'
+test ! -e "$tmp/backup/restore.json"
+printf "scratch test passed\\n"
