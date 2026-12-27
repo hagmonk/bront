@@ -171,13 +171,19 @@ func (p *picker) info() []string {
 	}
 	lines = append(lines, "", bold+"Relevance"+reset,
 		"At equal term coverage, exact titles come first, then title words and prefixes.",
-		"Next come projects, other names and paths, prompts, conversation and output.",
+		"Next come projects, names and paths, requests, commands and ordinary output.",
+		"Title words near a request match help break ties. Diffs and tool output rank last.",
 		"Repeated output loses weight. The Lines column counts matching content lines.",
 		"Occurrences include individual matches in names, paths and content.")
 	if len(p.results) > 0 && p.results[p.pos].rank != nil {
 		r := p.results[p.pos]
 		b := r.rank.hits[0]
-		lines = append(lines, "", p.identity(r, "", p.width-4), fmt.Sprintf("%s · %d distinct matching lines (up to %d) · %d content lines", reason(b), r.rank.distinctDirect, distinctLimit, r.rank.contentLines))
+		why := reason(b)
+		if b.tier == request && r.rank.support > 0 {
+			why += fmt.Sprintf(" · nearby title words %d", r.rank.support)
+		}
+		lines = append(lines, "", p.identity(r, "", p.width-4), why,
+			fmt.Sprintf("%d distinct direct lines (up to %d) · %d content lines", r.rank.distinctDirect, distinctLimit, r.rank.contentLines))
 	}
 	lines = append(lines, dim+fmt.Sprintf("Query and ranking  %.2f ms", float64(p.elapsed)/float64(time.Millisecond))+reset)
 	if p.watchErr != nil {

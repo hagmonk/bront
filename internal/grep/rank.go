@@ -22,6 +22,9 @@ func (x *Index) ranked(ctx context.Context, q Query) ([]Result, *matcher, error)
 			if r.rank != nil {
 				r.rank.seen = nil
 				r.rank.chooseSnippet(m)
+				if hit := r.rank.hits[0]; hit.tier == request {
+					r.rank.support = m.titleSupport(r.Pane, hit)
+				}
 			}
 		}
 		order(rows, false)
@@ -50,7 +53,7 @@ func strength(a, b excerpt) int {
 }
 
 type ranking struct {
-	contentLines, repeats int
+	contentLines, repeats, support int
 
 	hits                          []excerpt
 	whole, direct                 int
@@ -103,7 +106,7 @@ const previewLimit = 24
 func (r *ranking) add(h excerpt) {
 	if h.tier < metadata {
 		r.contentLines++
-		if h.tier != toolOutput {
+		if h.tier >= output {
 			r.count(h)
 		}
 	}
@@ -111,6 +114,10 @@ func (r *ranking) add(h excerpt) {
 	for i > 0 {
 		prev := r.hits[i-1]
 		c := strength(h, prev)
+		// For equally good requests, prefer the earliest statement of intent.
+		if c == 0 && h.whole == prev.whole && h.tier == request {
+			c = cmp.Compare(prev.line, h.line)
+		}
 		if c < 0 || c == 0 && (!h.whole || prev.whole) {
 			break
 		}
@@ -135,7 +142,7 @@ func (r *ranking) chooseSnippet(m *matcher) {
 	for len(hits) > 0 && hits[0].tier >= metadata {
 		hits = hits[1:]
 	}
-	if len(hits) < 2 {
+	if len(hits) < 2 || hits[0].tier == request {
 		return
 	}
 	first := hits[0]
@@ -186,6 +193,37 @@ func (m *matcher) matchingPath(h excerpt) bool {
 	return false
 }
 
+// When two prompts match, words from the conversation title near the
+// match are stronger evidence of the topic than more lines of output.
+func (m *matcher) titleSupport(p Pane, h excerpt) int {
+	title := p.ProgramTitle
+	if title == "" {
+		title = p.Title
+	}
+	if title == "" {
+		return 0
+	}
+	spans := m.ranges(h)
+	if len(spans) == 0 {
+		return 0
+	}
+	line := h.text()
+	words := func(text string) []string {
+		return strings.FieldsFunc(strings.ToLower(text), func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
+	}
+	lead, tail := words(line[:spans[0].start]), words(line[spans[0].end:])
+	near := append(lead[max(0, len(lead)-6):], tail[:min(6, len(tail))]...)
+	tokens := words(title)
+	slices.Sort(tokens)
+	n := 0
+	for _, term := range slices.Compact(tokens) {
+		if utf8.RuneCountInString(term) >= 4 && slices.Contains(near, term) {
+			n++
+		}
+	}
+	return n
+}
+
 func order(rows []Result, byCount bool) {
 	if len(rows) == 0 || rows[0].rank == nil {
 		return
@@ -196,6 +234,7 @@ func order(rows []Result, byCount bool) {
 			return cmp.Compare(y.contentLines, x.contentLines)
 		}
 		return cmp.Or(strength(y.hits[0], x.hits[0]),
+			cmp.Compare(y.support, x.support),
 			cmp.Compare(y.distinctWhole, x.distinctWhole), cmp.Compare(y.distinctDirect, x.distinctDirect),
 			cmp.Compare(x.repeats, y.repeats))
 	})

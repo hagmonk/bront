@@ -293,7 +293,7 @@ func (m *matcher) match(ctx context.Context, p *indexedPane) Result {
 					r.rank = &ranking{}
 				}
 				h := excerpt{src: s, line: i, terms: matched, whole: whole}
-				h.tier = m.tier(h, line)
+				h.tier = m.tier(&p.Pane, h, line)
 				r.rank.add(h)
 				continue
 			}

@@ -64,9 +64,11 @@ type relevance int
 
 const (
 	toolOutput relevance = iota
+	toolTranscript
 	output
 	conversation
 	command
+	request
 	metadata
 	titleFragment
 	projectName
@@ -74,25 +76,69 @@ const (
 	exactTitle
 )
 
-// A prompt is evidence only. Rex's plain text capture carries no provenance
-// for input. Do not treat commands mentioned mid-line as user input.
-func prompted(text string) bool {
-	text = strings.TrimSpace(text)
-	for _, prefix := range []string{"$ ", "% ", "❯ ", "› ", "➜ "} {
-		if strings.HasPrefix(text, prefix) {
+// Recognize a request at the left margin or on a contiguous wrapped
+// line. An indented "> " is often a quoted prompt inside another message.
+// Plain text carries no author IDs, so stop at ambiguous paragraph breaks.
+func requestLine(p *Pane, h excerpt) bool {
+	l := h.src.raw
+	for i := h.line; i >= 0 && i >= h.line-12; i-- {
+		text := l.span(i, i)
+		switch {
+		case strings.HasPrefix(text, "› "), strings.HasPrefix(text, "❯ "):
+			return true
+		case strings.HasPrefix(text, "> "):
+			return p.ProgramTitle != "" || strings.EqualFold(p.Label, "Antigravity") ||
+				i > 0 && strings.HasPrefix(l.span(i-1, i-1), "────")
+		case !strings.HasPrefix(text, "  "), strings.HasPrefix(text, "   "):
+			return false
+		}
+		rest := text[2:]
+		if rest == "" || strings.HasPrefix(rest, "> ") || strings.HasPrefix(rest, "│") || strings.HasPrefix(rest, "└") {
+			return false
+		}
+	}
+	return false
+}
+
+// Numbered additions/deletions and tool tree rows are common in coding
+// agents. Keep them searchable without giving a pasted diff a vote per line.
+func toolLine(text string) bool {
+	if strings.HasPrefix(text, "└ ") || strings.HasPrefix(text, "│ ") {
+		return true
+	}
+	rest := strings.TrimLeft(text, "0123456789")
+	return len(rest) < len(text) && (strings.HasPrefix(rest, " +") || strings.HasPrefix(rest, " -"))
+}
+
+// A wrapped diff or an indented tool result may only have a marker on
+// its first line. Bound lookbehind even on very long indented logs.
+func toolTranscriptLine(h excerpt, line string) bool {
+	if toolLine(strings.TrimSpace(line)) {
+		return true
+	}
+	for i := h.line - 1; i >= 0 && i >= h.line-12 && strings.HasPrefix(line, "    "); i-- {
+		line = h.src.raw.span(i, i)
+		if toolLine(strings.TrimSpace(line)) {
 			return true
 		}
 	}
 	return false
 }
 
-func (m *matcher) tier(h excerpt, line string) relevance {
+func (m *matcher) tier(p *Pane, h excerpt, line string) relevance {
 	switch h.src.name {
 	case "context":
 		return toolOutput
 	case "screen":
-		if prompted(line) {
+		if requestLine(p, h) {
+			return request
+		}
+		text := strings.TrimSpace(line)
+		if strings.HasPrefix(text, "$ ") || strings.HasPrefix(text, "% ") || strings.HasPrefix(text, "➜ ") {
 			return command
+		}
+		if toolTranscriptLine(h, line) {
+			return toolTranscript
 		}
 		return output
 	case "said":

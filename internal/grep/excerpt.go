@@ -97,7 +97,20 @@ func (m *matcher) listExcerpt(h excerpt, width int, base string) string {
 		return ""
 	}
 	spans := m.ranges(h)
-	text := listText(h.text(), spans)
+	raw := h.text()
+	if h.tier == request && len(spans) > 0 {
+		for _, marker := range []string{"> ", "› ", "❯ "} {
+			if strings.HasPrefix(raw, marker) && spans[0].start >= len(marker) {
+				raw = raw[len(marker):]
+				for i := range spans {
+					spans[i].start -= len(marker)
+					spans[i].end -= len(marker)
+				}
+				break
+			}
+		}
+	}
+	text := listText(raw, spans)
 	if len(spans) == 0 || ansi.StringWidth(text) <= width {
 		return styledLine(text, spans, -1, width, base)
 	}

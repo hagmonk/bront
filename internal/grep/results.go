@@ -11,6 +11,10 @@ func reason(h excerpt) string {
 	switch h.tier {
 	case projectName:
 		return "Project"
+	case request:
+		return "Request"
+	case toolTranscript:
+		return "Tool output"
 	case command:
 		return "Prompt"
 	default:
@@ -43,8 +47,7 @@ func mainName(r Result) string {
 	return ""
 }
 
-func (p *picker) identity(r Result, bg string, w int) string {
-	name := mainName(r)
+func (p *picker) location(r Result, name, bg string, w int) string {
 	end := reset + bg
 	var parts []string
 	if r.Window != "" && !strings.EqualFold(name, r.Window) {
@@ -59,14 +62,36 @@ func (p *picker) identity(r Result, bg string, w int) string {
 	}
 	parts = append(parts, loc)
 	// Preserve the location before less useful repeated labels on tight rows.
-	for len(parts) > 1 && ansi.StringWidth(strings.Join(parts, "  "))+min(40, ansi.StringWidth(plain(name)))+2 > w {
+	dot := dim + " · " + end
+	for len(parts) > 1 && ansi.StringWidth(strings.Join(parts, dot)) > w {
 		parts = parts[1:]
 	}
-	detail := strings.Join(parts, "  ")
+	return strings.Join(parts, dot)
+}
+
+func (p *picker) identity(r Result, bg string, w int) string {
+	name := mainName(r)
+	detail := p.location(r, name, bg, w-ansi.StringWidth(plain(name))-2)
 	if room := w - ansi.StringWidth(detail) - 2; room >= min(15, ansi.StringWidth(plain(name))) {
 		return p.field(name, primary+bold, bg, room) + "  " + detail
 	}
 	return p.field(name, primary+bold, bg, w)
+}
+
+// Leave the project in the preview when the column would mostly repeat
+// one value. A matching directory still gets its own list excerpt.
+func (p *picker) projectWidth(w int) int {
+	counts := make(map[string]int)
+	width := 0
+	for _, r := range p.results {
+		name := project(r.Pane)
+		counts[name]++
+		if counts[name]*4 >= len(p.results)*3 {
+			return 0
+		}
+		width = max(width, ansi.StringWidth(plain(name)))
+	}
+	return min(max(width, 7), w/4) + 2
 }
 
 // Always fit the complete set when an extra separator per row would fit.
@@ -105,12 +130,7 @@ func (p *picker) list(w, h int) []string {
 		countWidth = 7
 	}
 	if w >= 55 && stride > 1 {
-		for _, r := range p.results {
-			projectWidth = max(projectWidth, ansi.StringWidth(plain(project(r.Pane))))
-		}
-		if projectWidth > 0 {
-			projectWidth = min(max(projectWidth, 7), w/4) + 2
-		}
+		projectWidth = p.projectWidth(w)
 	}
 	field := max(1, w-3-countWidth-projectWidth)
 	title := accent + underline + criterion + reset + secondary + fmt.Sprintf("   Pane %d/%d", p.pos+1, len(p.results)) + reset
@@ -220,32 +240,49 @@ func (p *picker) detail(w, h int) []string {
 	}
 	idx, line, within := d.current()
 	src := d.spots[idx].src
-	label := sourceLabel(src)
-	if p.only {
-		label += " · matches only"
+	name := mainName(r)
+	titleHit := src.name == "program" || src.name == "title" || src.name == "window"
+	if titleHit {
+		name = src.raw.text
 	}
 	position := fmt.Sprintf("Occurrence %d/%d", d.pos+1, d.count())
-	heading := secondary + italic + label + reset
-	if (src.name == "program" || src.name == "title") && r.Window != "" && r.Window != src.raw.text {
-		if room := w - ansi.StringWidth(heading+position) - 6; room > 8 {
-			heading += sep + p.field(r.Window, secondary, "", room)
-		}
+	if p.only && w >= 55 {
+		position = "Matches only · " + position
 	}
-	out = append(out, apart(heading, accent+position+reset, w))
-	// Show an active metadata occurrence in place of the heading. It
-	// has no line number and should never displace scrollback context.
-	if !src.content() && h >= 2 {
+	room := w
+	if space := w - ansi.StringWidth(position) - 1; space >= 12 {
+		room = space
+	}
+	active := func(width int) string {
 		hit := excerpt{src: src, line: line}
 		style := primary + bold
-		out = append(out, accent+bold+"› "+reset+style+styledLine(hit.text(), p.matcher.ranges(hit), within, w-2, style)+reset)
-	} else if h >= 13 {
-		out = append(out, p.identity(r, "", w))
+		return accent + bold + "› " + reset + style + styledLine(hit.text(), p.matcher.ranges(hit), within, width-2, style) + reset
+	}
+	heading := p.field(name, primary+bold, "", room)
+	if titleHit {
+		heading = active(room)
+	}
+	out = append(out, apart(heading, accent+position+reset, w))
+	if !titleHit && !src.content() {
+		label := sourceLabel(src)
+		if w > len(label)+16 {
+			out = append(out, secondary+italic+label+reset+"  "+active(w-len(label)-2))
+		} else {
+			out = append(out, active(w))
+		}
 	}
 	if h >= 13 {
+		location := p.location(r, name, "", w)
 		if r.Cwd != "" && src.name != "cwd" {
-			out = append(out, dim+"cwd  "+reset+p.field(r.Cwd, secondary, "", w-5))
+			dir := p.field(r.Cwd, secondary, "", w)
+			if ansi.StringWidth(location+sep+dir) <= w {
+				location += sep + dir
+			} else {
+				out = append(out, location)
+				location = dir
+			}
 		}
-		out = append(out, "")
+		out = append(out, location, "")
 	}
 	return append(out, p.passages(w, h-len(out))...)
 }
