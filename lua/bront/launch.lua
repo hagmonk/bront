@@ -2,8 +2,8 @@
 local terminal = "com.superlogical.terminal"
 local agents = {
   { id = "pi", name = "Pi", fork = { "pi", "--fork" } },
-  { id = "hermes", name = "Hermes", draft = "/branch", yolo = "--yolo" },
-  { id = "agy", name = "Antigravity", draft = "/fork", yolo = "--dangerously-skip-permissions" },
+  { id = "hermes", name = "Hermes", resume = "--resume", yolo = "--yolo" },
+  { id = "agy", name = "Antigravity", resume = "--conversation", yolo = "--dangerously-skip-permissions" },
   { id = "claude", name = "Claude Code", fork = { "claude", "--fork-session", "--resume" },
     yolo = "--dangerously-skip-permissions" },
   { id = "codex", name = "Codex", fork = { "codex", "fork" },
@@ -47,8 +47,6 @@ local function inspect(opts, scope)
   return {
     agent = agent, id = agent == found.agent and not found.reason and found.id or nil,
     cwd = cwd or (agent == found.agent and found.cwd or nil), foreground = fg,
-    -- Never type into an agent's child process, such as an editor or shell.
-    direct = active ~= nil,
   }
 end
 
@@ -56,6 +54,26 @@ local function uuid(s)
   if type(s) ~= "string" then return false end
   local a,b,c,d,e = s:match("^(%x+)%-(%x+)%-(%x+)%-(%x+)%-(%x+)$")
   return a and #a == 8 and #b == 4 and #c == 4 and #d == 4 and #e == 12
+end
+
+local function valid_id(agent, id)
+  if agent.id == "hermes" then
+    return type(id) == "string" and #id <= 256 and id:lower() ~= "latest" and id:match("^[%w][%w_%-]*$")
+  end
+  return uuid(id)
+end
+
+-- ACP forks return a persistent child. Only its ID may reach --resume.
+local function branch(opts, agent, source)
+  local result, err = rex.exec({
+    opts.binary, "fork", "--agent", agent.id, "--parent", source.id, "--cwd", source.cwd,
+  }, {timeout=30})
+  assert(result, err)
+  assert(result.ok, result.stderr or "Could not fork conversation")
+  local child = rex.json.decode(result.stdout)
+  assert(type(child) == "table" and valid_id(agent, child.id) and
+         child.id:lower() ~= source.id:lower(), "No independent fork returned")
+  return child.id
 end
 
 local function answer(value, why, detail)
@@ -68,7 +86,11 @@ end
 local function agent_command(agent, yolo, id)
   local argv = { agent.id }
   if id then
-    for i, arg in ipairs(agent.fork) do argv[i] = arg end
+    if agent.resume then
+      argv[2] = agent.resume
+    else
+      for i, arg in ipairs(agent.fork) do argv[i] = arg end
+    end
     argv[#argv+1] = id
   end
   if yolo == true and agent.yolo then
@@ -110,12 +132,8 @@ local function launch(opts, ctx, tab)
   end
   if current then
     offer("same", "New " .. current.name, current.name, agent_command(current, opts.yolo), "Start a fresh conversation")
-    if current.fork and uuid(source.id) then
-      offer("fork", "Fork this " .. current.name .. " conversation", current.name .. " fork",
-            agent_command(current, opts.yolo, source.id))
-    elseif current.draft and source.direct then
-      offer("draft", "Insert " .. current.draft .. " in this pane", nil, nil,
-            "Fork in place. Start at an empty prompt, then review and send.")
+    if valid_id(current, source.id) and (current.fork or (source.cwd and source.cwd ~= "")) then
+      offer("fork", "Fork this " .. current.name .. " conversation", current.name .. " fork")
     end
   end
   offer("shell", "Shell", "Shell")
@@ -139,19 +157,20 @@ local function launch(opts, ctx, tab)
   if not selected then return end
   local choice = assert(choices[selected], "Unknown program")
   local command = choice.command
-  if selected == "fork" or selected == "draft" or type(command) == "function" then
+  local child
+  if selected == "fork" or type(command) == "function" then
     local now = inspect(opts, scope)
     assert(source.foreground.pid and now.foreground.pid == source.foreground.pid and
            now.agent == source.agent and now.id == source.id and now.cwd == source.cwd,
            "The source changed. Open the picker again.")
-    if selected == "draft" then
-      assert(now.direct, "The agent is no longer in the foreground")
-      return assert(rex.block.call(terminal, "input", {
-        session_id = scope.session_id, block_id = scope.block_id,
-        parts = { { paste = current.draft } },
-      }))
-    end
-    if type(command) == "function" then
+    if selected == "fork" then
+      if current.resume then
+        child = branch(opts, current, now)
+        command = agent_command(current, opts.yolo, child)
+      else
+        command = agent_command(current, opts.yolo, now.id)
+      end
+    else
       command = command(now)
       if command == nil then return end
     end
@@ -161,7 +180,11 @@ local function launch(opts, ctx, tab)
            "Provide a command as an argument list")
     for _, arg in ipairs(command) do assert(type(arg) == "string", "Invalid command argument") end
   end
-  local created = create(scope, tab, choice.label, source.cwd, command)
+  local ok, created = pcall(create, scope, tab, choice.label, source.cwd, command)
+  if not ok then
+    if child then error("Fork created. Resume " .. child .. " manually. " .. tostring(created), 0) end
+    error(created, 0)
+  end
   -- Rex tracks focused blocks on the session and window selection on
   -- the client. Hand off after the native picker returns to its client.
   local block = assert(created.block_ids and created.block_ids[1], "Missing new pane ID")

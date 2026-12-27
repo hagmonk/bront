@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/hagmonk/bront/internal/fork"
 	"github.com/hagmonk/bront/internal/grep"
 	"github.com/hagmonk/bront/internal/recovery"
 	"github.com/hagmonk/bront/lua"
@@ -18,6 +19,7 @@ const usage = `Bront for Rex
 
   bront lua                     Print the self-contained Rex module
   bront grep [--pick] [options] [query]
+  bront fork --agent agy|hermes --parent ID --cwd DIR
   bront identify --session ID --block ID
   bront recover audit | snapshot | daemon | restore
 
@@ -34,6 +36,8 @@ func run(ctx context.Context, args []string) error {
 	case "help", "-h", "--help":
 		fmt.Println(usage)
 		return nil
+	case "fork":
+		return fork.Run(ctx, args[1:])
 	case "grep":
 		return grep.Run(ctx, args[1:])
 	case "identify", "recover":

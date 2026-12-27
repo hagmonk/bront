@@ -9,10 +9,12 @@ The [Rex picker](https://www.superlogical.com/rex/docs/customize/custom-ui) offe
 | [Pi](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md) | `pi --fork UUID` |
 | [Claude Code](https://code.claude.com/docs/en/cli-reference) | `claude --fork-session --resume UUID` |
 | [Codex](https://developers.openai.com/codex/cli/reference/) | `codex fork UUID` |
-| [Hermes](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/reference/slash-commands.md) | Insert `/branch` in the source pane |
-| [Antigravity](https://antigravity.google/docs/fork/) | Insert `/fork` in the source pane |
+| Hermes | Branch via ACP, then `hermes --resume CHILD_ID` |
+| Antigravity | Branch via ACP, then `agy --conversation CHILD_ID` |
 
-Hermes and Antigravity expose interactive, in-place forks. Select **Insert** only at an empty, idle agent prompt. It pastes the command at the cursor and leaves submission to you. Rex cannot verify that an interactive prompt is empty. Bront hides this choice while another program, such as an editor, runs in front of the agent. These two actions leave the conversation in the original pane and never open the same chat for concurrent writes.
+Hermes and Antigravity require a CLI with Agent Client Protocol (ACP) `session/fork` support and access to the source conversation. Bront asks the agent to branch the saved history, verifies that the returned ID differs from the parent, then opens the child in the requested split or tab. The original pane and its input stay untouched. An unfinished turn may be absent from the saved history.
+
+If the agent cannot confirm an independent fork, Bront stops. After a timeout, check the agent's history before retrying to avoid creating a second fork. If Rex fails to create the pane after a successful branch, the error includes the child ID for manual recovery.
 
 ## Permission prompts
 
@@ -25,7 +27,7 @@ Hermes and Antigravity expose interactive, in-place forks. Select **Insert** onl
 | Hermes | `--yolo` |
 | Pi | No built-in equivalent |
 
-These options bypass permission prompts. [Codex also disables command sandboxing](https://developers.openai.com/codex/cli/reference/). Only opt in for isolated environments where the agent can safely act without confirmation. This setting applies to Bront's built-in tab and split launches. Existing processes, in-place forks, shells, custom programs and recovery keep their own permission settings.
+These options bypass permission prompts. [Codex also disables command sandboxing](https://developers.openai.com/codex/cli/reference/). Only opt in for isolated environments where the agent can safely act without confirmation. This setting applies to Bront's built-in tab and split launches. Existing processes, shells, custom programs and recovery keep their own permission settings.
 
 ## Additional programs
 
