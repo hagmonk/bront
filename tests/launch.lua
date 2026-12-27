@@ -117,4 +117,34 @@ change = function() fg = {name = "sh", pid = 8, cwd = cwd} end
 assert(not pcall(run, "agy", "draft") and pending == "draft /branch/fork")
 change = function() identity = {agent = "pi", id = "different"} end
 assert(not pcall(run, "pi", "fork", "pi", id))
+-- A string or a truthy table must never opt a user in by accident.
+assert(not pcall(setup, {binary = "bront", yolo = "false"}))
+change = nil
+setup{binary = "bront", yolo = true, programs = {{title="Custom", command={"codex","--help"}}}}
+local flags = {
+  codex = " --dangerously-bypass-approvals-and-sandbox",
+  claude = " --dangerously-skip-permissions",
+  hermes = " --yolo",
+  agy = " --dangerously-skip-permissions",
+  pi = "",
+}
+for _, tab in ipairs({false,true}) do
+  for agent, flag in pairs(flags) do
+    assert(command(run("sh", agent, nil, nil, tab)) == agent .. flag)
+    assert(command(run(agent, "same", agent, id, tab)) == agent .. flag)
+  end
+  assert(command(run("codex", "fork", "codex", id, tab)) == "codex fork" .. flags.codex .. " " .. id)
+  assert(command(run("claude", "fork", "claude", id, tab)) == "claude" .. flags.claude .. " --fork-session --resume " .. id)
+  assert(command(run("pi", "fork", "pi", id, tab)) == "pi --fork " .. id)
+  assert(command(run("sh", "custom_1", nil, nil, tab)) == "codex --help")
+  assert(run("sh", "shell", nil, nil, tab).layout.options.command == nil)
+end
+pending = ""
+run("agy", "draft")
+run("hermes", "draft")
+assert(pending == "/fork/branch")
+setup{binary = "bront", yolo = false}
+assert(command(run("sh","codex")) == "codex")
+assert(command(run("codex", "fork", "codex", id)) == "codex fork " .. id)
+assert(command(run("claude", "fork", "claude", id)) == "claude --fork-session --resume " .. id)
 print("launch tests passed")

@@ -14,6 +14,19 @@ The [Rex picker](https://www.superlogical.com/rex/docs/customize/custom-ui) offe
 
 Hermes and Antigravity expose interactive, in-place forks. Select **Insert** only at an empty, idle agent prompt. It pastes the command at the cursor and leaves submission to you. Rex cannot verify that an interactive prompt is empty. Bront hides this choice while another program, such as an editor, runs in front of the agent. These two actions leave the conversation in the original pane and never open the same chat for concurrent writes.
 
+## Permission prompts
+
+`launch.yolo` defaults to `false`. To opt in, add `yolo = true` to the existing `launch` table in Rex's `init.lua`. Reload the configuration after changing it. Set it to `false` or remove it to return to normal agent defaults on subsequent launches.
+
+| Agent | Added argument for fresh chats and direct forks |
+| --- | --- |
+| Codex | `--dangerously-bypass-approvals-and-sandbox` |
+| Claude Code and Antigravity | `--dangerously-skip-permissions` |
+| Hermes | `--yolo` |
+| Pi | No built-in equivalent |
+
+These options bypass permission prompts. [Codex also disables command sandboxing](https://developers.openai.com/codex/cli/reference/). Only opt in for isolated environments where the agent can safely act without confirmation. This setting applies to Bront's built-in tab and split launches. Existing processes, in-place forks, shells, custom programs and recovery keep their own permission settings.
+
 ## Additional programs
 
 Add entries to `programs` in the launch options. Each command is an argument list. A callback may return an argument list or `nil` to cancel. Supply the application's own fork command. A conversation fork normally shares the same working tree.

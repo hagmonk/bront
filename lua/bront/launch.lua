@@ -2,10 +2,12 @@
 local terminal = "com.superlogical.terminal"
 local agents = {
   { id = "pi", name = "Pi", fork = { "pi", "--fork" } },
-  { id = "hermes", name = "Hermes", draft = "/branch" },
-  { id = "agy", name = "Antigravity", draft = "/fork" },
-  { id = "claude", name = "Claude Code", fork = { "claude", "--fork-session", "--resume" } },
-  { id = "codex", name = "Codex", fork = { "codex", "fork" } },
+  { id = "hermes", name = "Hermes", draft = "/branch", yolo = "--yolo" },
+  { id = "agy", name = "Antigravity", draft = "/fork", yolo = "--dangerously-skip-permissions" },
+  { id = "claude", name = "Claude Code", fork = { "claude", "--fork-session", "--resume" },
+    yolo = "--dangerously-skip-permissions" },
+  { id = "codex", name = "Codex", fork = { "codex", "fork" },
+    yolo = "--dangerously-bypass-approvals-and-sandbox" },
 }
 local known = {}
 for _, agent in ipairs(agents) do known[agent.id] = agent end
@@ -61,10 +63,18 @@ local function answer(value, why, detail)
   error(detail or why or "No picker available", 0)
 end
 
-local function fork_command(agent, id)
-  local argv = {}
-  for i, arg in ipairs(agent.fork) do argv[i] = arg end
-  argv[#argv+1] = assert(id)
+-- Only built-in launches opt in. Never mutate shared fork templates or
+-- pass a permission flag through to a shell, custom command or live pane.
+local function agent_command(agent, yolo, id)
+  local argv = { agent.id }
+  if id then
+    for i, arg in ipairs(agent.fork) do argv[i] = arg end
+    argv[#argv+1] = id
+  end
+  if yolo == true and agent.yolo then
+    -- Codex fork parses its own flags. Claude's --resume must precede the ID.
+    table.insert(argv, id and agent.id == "codex" and 3 or 2, agent.yolo)
+  end
   return argv
 end
 
@@ -99,10 +109,10 @@ local function launch(opts, ctx, tab)
     choices[id] = { label = label, command = command }
   end
   if current then
-    offer("same", "New " .. current.name, current.name, { current.id }, "Start a fresh conversation")
+    offer("same", "New " .. current.name, current.name, agent_command(current, opts.yolo), "Start a fresh conversation")
     if current.fork and uuid(source.id) then
       offer("fork", "Fork this " .. current.name .. " conversation", current.name .. " fork",
-            fork_command(current, source.id))
+            agent_command(current, opts.yolo, source.id))
     elseif current.draft and source.direct then
       offer("draft", "Insert " .. current.draft .. " in this pane", nil, nil,
             "Fork in place. Start at an empty prompt, then review and send.")
@@ -110,7 +120,7 @@ local function launch(opts, ctx, tab)
   end
   offer("shell", "Shell", "Shell")
   for _, agent in ipairs(agents) do
-    if agent ~= current then offer(agent.id, "New " .. agent.name, agent.name, { agent.id }) end
+    if agent ~= current then offer(agent.id, "New " .. agent.name, agent.name, agent_command(agent, opts.yolo)) end
   end
   for i, program in ipairs(opts.programs or {}) do
     if program.command then offer("custom_" .. i, program.title, program.title, program.command) end
@@ -155,6 +165,7 @@ local function launch(opts, ctx, tab)
 end
 
 return function(opts)
+  assert(opts.yolo == nil or type(opts.yolo) == "boolean", "launch.yolo must be a boolean")
   rex.action{ name = "bront_split", title = "Bront · Launch or fork in a split…",
               run = function(ctx) return launch(opts, ctx, false) end }
   rex.action{ name = "bront_tab", title = "Bront · Launch or fork in a tab…",

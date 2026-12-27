@@ -41,7 +41,7 @@ local dir = "/absolute/path/to/bront"
 dofile(dir .. "/bront.lua").setup{
   binary = dir .. "/bront",
   grep = { key = "ctrl+b>/" },
-  launch = { split_key = "cmd+enter", tab_key = "cmd+t" },
+  launch = { split_key = "cmd+enter", tab_key = "cmd+t", yolo = false },
   navigation = { back_key = "alt+cmd+[", forward_key = "alt+cmd+]" },
   reorder = { input_keys = { "enter" }, reorder_key = "ctrl+shift+o" },
   recover = true,
