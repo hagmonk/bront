@@ -64,7 +64,7 @@ end
 local function fork_command(agent, id)
   local argv = {}
   for i, arg in ipairs(agent.fork) do argv[i] = arg end
-  if id then argv[#argv+1] = id end
+  argv[#argv+1] = assert(id)
   return argv
 end
 
@@ -112,17 +112,14 @@ local function launch(opts, ctx, tab)
   for _, agent in ipairs(agents) do
     if agent ~= current then offer(agent.id, "New " .. agent.name, agent.name, { agent.id }) end
   end
-  for _, agent in ipairs(agents) do
-    if agent.fork then
-      local prompt = agent.id == "pi" and " by ID…" or "…"
-      offer("pick_" .. agent.id, "Fork a " .. agent.name .. " conversation" .. prompt,
-            agent.name .. " fork", fork_command(agent))
-    end
-  end
   for i, program in ipairs(opts.programs or {}) do
     if program.command then offer("custom_" .. i, program.title, program.title, program.command) end
-    if program.fork and (not program.match or program.match(source)) then
-      offer("custom_fork_" .. i, "Fork " .. program.title, program.title .. " fork", program.fork)
+    if program.fork and program.match and program.match(source) then
+      offer("custom_fork_" .. i, "Fork " .. program.title, program.title .. " fork", function(now)
+        assert(program.match(now), "The source changed. Open the picker again.")
+        if type(program.fork) == "function" then return program.fork(now) end
+        return program.fork
+      end)
     end
   end
 
@@ -132,12 +129,7 @@ local function launch(opts, ctx, tab)
   if not selected then return end
   local choice = assert(choices[selected], "Unknown program")
   local command = choice.command
-  if selected == "pick_pi" then
-    local id = answer(rex.ui.input{ title = "Pi session UUID", confirm = "Fork" })
-    if not id then return end
-    assert(uuid(id), "Enter the full Pi session UUID")
-    command = fork_command(known.pi, id)
-  elseif selected == "fork" or selected == "draft" or type(command) == "function" then
+  if selected == "fork" or selected == "draft" or type(command) == "function" then
     local now = inspect(opts, scope)
     assert(source.foreground.pid and now.foreground.pid == source.foreground.pid and
            now.agent == source.agent and now.id == source.id and now.cwd == source.cwd,

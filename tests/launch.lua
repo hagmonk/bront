@@ -4,7 +4,7 @@ local actions, keys = {}, {}
 local ctx = { session_id = "session:source", block_id = "block:source" }
 local id = "01234567-89ab-4def-82ab-0123456789ab"
 local cwd = [[C:\project with spaces\example]]
-local fg, parent, identity, choose, entered, seen, change, pending
+local fg, parent, identity, choose, seen, change, pending
 local function result(kind)
   return function(args)
     assert(args.session_id == ctx.session_id)
@@ -39,10 +39,6 @@ rex = {
       end
       return nil, "cancelled"
     end,
-    input = function()
-      if entered then return entered end
-      return nil, "cancelled"
-    end,
   },
   block = {call = function(creator, method, args)
     assert(creator == "com.superlogical.terminal")
@@ -64,6 +60,8 @@ setup{
     title = "Editor", command = {"editor"},
     match = function(source) return source.foreground.name == "editor" end,
     fork = function(source) return {"editor", "clone", source.cwd} end,
+  }, {
+    title = "Other", fork = {"other", "clone"},
   }},
 }
 assert(keys["cmd+enter"] == "bront_split" and keys["cmd+t"] == "bront_tab")
@@ -75,19 +73,30 @@ local function run(name, selection, agent, conversation, tab)
   return actions[tab and "bront_tab" or "bront_split"](ctx)
 end
 local function command(r) return table.concat(r.layout.options.command, " ") end
+-- Fork only the source conversation, in both launchers. Fresh starts
+-- for other agents remain available even from an ordinary shell.
+for _, tab in ipairs({false, true}) do
+  for _, agent in ipairs({"codex", "claude", "pi", "hermes", "agy", "sh"}) do
+    run(agent, nil, agent, id, tab)
+    local direct = agent == "codex" or agent == "claude" or agent == "pi"
+    local draft = agent == "agy" or agent == "hermes"
+    assert((seen.fork ~= nil) == direct and (seen.draft ~= nil) == draft)
+    assert(seen.shell)
+    for _, name in ipairs({"codex", "claude", "pi", "hermes", "agy"}) do
+      assert(seen[name == agent and "same" or name])
+    end
+    for key, title in pairs(seen) do
+      assert(not key:match("^pick_") and not key:match("^custom_fork_"), title)
+    end
+    if agent == "codex" then assert(seen.fork == "Fork this Codex conversation") end
+  end
+end
 local a = run("codex.exe", "fork", "codex", id)
 assert(command(a) == "codex fork " .. id and a.kind == "split" and a.direction == "vertical")
 local b = run("claude", "fork", "claude", id, true)
 assert(command(b) == "claude --fork-session --resume " .. id and b.kind == "tab")
 assert(command(run("PI.CMD", "fork", "pi", id)) == "pi --fork " .. id)
 assert(command(run("pi", "same")) == "pi" and not seen.fork)
-assert(command(run("sh", "pick_codex")) == "codex fork")
-assert(command(run("sh", "pick_claude")) == "claude --fork-session --resume")
-assert(run("sh", "pick_pi") == nil)
-entered = "--session"
-assert(not pcall(run, "sh", "pick_pi"))
-entered = id
-assert(command(run("sh", "pick_pi")) == "pi --fork " .. id)
 assert(run("sh", "shell").layout.options.command == nil)
 assert(run("codex", nil, "codex", "--last") == nil and not seen.fork)
 assert(run("codex", nil, "claude", id) == nil and not seen.fork)
@@ -102,6 +111,8 @@ assert(pending == "draft /branch/fork")
 parent = {name = "agy"}
 assert(run("editor") == nil and not seen.draft)
 parent = nil
+change = function() fg.name = "sh" end
+assert(not pcall(run, "editor", "custom_fork_1"))
 change = function() fg = {name = "sh", pid = 8, cwd = cwd} end
 assert(not pcall(run, "agy", "draft") and pending == "draft /branch/fork")
 change = function() identity = {agent = "pi", id = "different"} end
