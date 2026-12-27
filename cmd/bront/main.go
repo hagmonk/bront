@@ -11,12 +11,20 @@ import (
 
 	"github.com/hagmonk/bront/internal/fork"
 	"github.com/hagmonk/bront/internal/grep"
+	"github.com/hagmonk/bront/internal/install"
 	"github.com/hagmonk/bront/internal/recovery"
 	"github.com/hagmonk/bront/lua"
 )
 
+var version = "dev"
+
 const usage = `Bront for Rex
 
+  bront install                 Install or upgrade on this Rex server
+  bront preferences             Open the settings editor
+  bront settings [name=value …] Print or change settings as JSON
+  bront uninstall               Unregister Bront and keep the files
+  bront version                 Print release version
   bront lua                     Print the self-contained Rex module
   bront grep [--pick] [options] [query]
   bront fork --agent agy|hermes --parent ID --cwd DIR
@@ -31,6 +39,11 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 	switch args[0] {
+	case "version", "--version":
+		fmt.Println(version)
+		return nil
+	case "install", "uninstall", "settings", "preferences":
+		return install.Run(ctx, args)
 	case "lua":
 		return lua.Write(os.Stdout)
 	case "help", "-h", "--help":

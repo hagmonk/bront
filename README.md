@@ -1,70 +1,39 @@
-# Bront
+# Bront for Rex
 
-A configurable [Rex](https://www.superlogical.com/rex) extension for people who keep many terminals and agent conversations open. One Go binary supplies a Lua module, an interactive picker, and optional recovery commands. Each feature can run independently.
+**Find the conversation you remember, even when every tab is called “Codex”.** Search across your open [Rex](https://www.superlogical.com/rex) sessions, read the surrounding scrollback and press **Enter** to go back to work.
 
-| Feature | What it does | Default |
-| --- | --- | --- |
-| [Search](docs/search.md) | Find a tab by text anywhere in its panes, preview matching lines and jump to the matching pane. | Palette |
-| [Launch and fork](docs/launch.md) | Open a shell, a coding agent or a custom program in a split or tab. Fork supported conversations. | Palette |
-| [History](docs/navigation.md) | Navigate between distinct tabs and sessions. Skip other splits in the same tab and closed destinations. | Palette |
-| [Reorder](docs/navigation.md#reorder) | Sort this session's tabs by the last configured key pressed in any of their panes. | Off |
-| [Recovery](docs/recovery.md) | Inspect native coverage and optionally recover missing agent sessions after a Rex server restart. | Off |
+![Bront searching nine Rex panes for KiCad. The symbol font conversation is first, with the original request and its surrounding lines visible.](docs/images/search.png)
 
-Bront is under development. The reference server is Rex 1.1.0-preview.4, API revision 69. Run it on the server host. No background service, global mouse handler, agent hook, or shortcut is installed on import.
+The symbol font conversation has five matching lines. The build monitor has twelve. Bront puts the conversation first because its title and the original request match. Repeating a log line adds little weight.
 
-## Try it
+[Download Bront](https://github.com/hagmonk/bront/releases/latest) · [Guide for agents](docs/agents.md) · [Preferences](#make-it-yours) · [Upgrade or remove](docs/configuration.md)
 
-Use Go 1.27 and the Rex CLI. Build from the repository root. These commands write to a fresh directory outside the checkout.
+## Start here
 
-```sh
-dest=$(mktemp -d)
-go build -trimpath -o "$dest/bront" ./cmd/bront
-"$dest/bront" grep --words 'build "connection refused"'
-"$dest/bront" recover audit
-"$dest/bront" lua > "$dest/bront.lua"
-```
+1. **Download** the archive for the machine running your Rex **server**. On a Mac, choose `darwin-arm64` for Apple silicon or `darwin-amd64` for Intel. For Linux or Windows, choose `amd64` for an Intel or AMD processor, or `arm64` for Arm.
+2. **Extract** the archive. With Rex running, open a terminal in the extracted folder. Run **`./bront install`** on Mac or Linux, or **`.\bront.exe install`** in PowerShell. Bront installs a matching copy of its executable and Lua module, checks the configuration and reloads Rex.
+3. **Open the command palette** ([⌘⇧P on Mac](https://www.superlogical.com/rex/docs/reference/mac-actions)). Type **Bront** and choose **Search all panes**. Try a project name or a phrase from your last request.
 
-On Windows, use PowerShell 7 with UTF-8 output.
+Use **↑ ↓** to preview a different pane. **Ctrl+N** and **Ctrl+P** move between occurrences inside it. Press **Enter** to focus the live pane at its existing scroll position, or **Esc** to leave it alone.
 
-```powershell
-$dest = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
-go build -trimpath -o "$dest/bront.exe" ./cmd/bront
-& "$dest/bront.exe" lua | Set-Content -Encoding utf8NoBOM "$dest/bront.lua"
-```
+## Make it yours
 
-## Configure Rex
+Open **Bront · Preferences** in the command palette. Click a row or press **Enter** to change it. **Ctrl+S** saves and reloads Rex. **Esc** cancels.
 
-Keep the binary and generated Lua file in a directory you control. Add the following to [Rex's init.lua](https://www.superlogical.com/rex/docs/customize/config). Replace the directory with its absolute path. On Windows use a path such as `C:/Tools/bront` and the executable name `bront.exe`. Ensure Rex can find `rex` on PATH when running commands.
+![Bront Preferences showing feature switches, search order and example Mac shortcuts](docs/images/preferences.png)
 
-```lua
-local dir = "/absolute/path/to/bront"
-dofile(dir .. "/bront.lua").setup{
-  binary = dir .. "/bront",
-  grep = { key = "ctrl+b>/" },
-  launch = { split_key = "cmd+enter", tab_key = "cmd+t", yolo = false },
-  navigation = { back_key = "alt+cmd+[", forward_key = "alt+cmd+]" },
-  reorder = { input_keys = { "enter" }, reorder_key = "ctrl+shift+o" },
-  recover = true,
-}
-```
+Start with the palette. The shortcuts above are examples you can add later. Leave a shortcut blank to keep the existing Rex binding. Turn off any feature another plugin already handles.
 
-The example opts into macOS bindings. Choose different keys for other clients. Set any feature to `false` to omit its actions and bindings. Omit a shortcut to keep the action in the palette. For example, `launch = false` leaves an existing launcher alone. Use `reorder = false` to leave Return completely untouched. With reorder enabled, Return is the default observed key and passes through to the terminal. Rex exposes no general last-input timestamp.
+- **[Launch and fork](docs/launch.md)** lets you branch the conversation under the cursor into a new split or tab. The original stays open. Supports Pi, Hermes, Antigravity, Claude Code and Codex.
+- **[Back and forward](docs/navigation.md)** skips other splits of the current tab and closed destinations. **Reorder tabs** moves tabs with recent input to the front when asked.
+- **[Recovery audit](docs/recovery.md)** shows which chats Rex can resume. Automatic recovery requires separate setup. Installation starts no daemon.
 
-Run `rex config check` before `rex config reload`. Update the binary and regenerate the Lua file together. Remove the setup call and reload to unregister Bront.
+## When you remember the last line
 
-**Recovery is a separate opt-in.** The Lua option exposes the audit action only. Start `bront recover daemon` outside Rex to record fallback sessions. It prints plans by default. Only `--apply` permits shell input. Never run two fallback restorers for the same panes. Read [the limitations](docs/recovery.md) before enabling automatic recovery.
+Press **Ctrl+D** to change where the preview starts. **Ctrl+O** hides surrounding lines and **Ctrl+L** fits more results on screen. The same search on a narrower terminal puts the preview underneath.
 
-## Development
+![Compact search with newest occurrence selected and only matching lines in the preview](docs/images/occurrences.png)
 
-```sh
-go vet ./...
-go test -count=1 ./...
-go test -race ./...
-for suite in tests/*.lua internal/recovery/rexcli/*_test.lua; do lua "$suite" || exit 1; done
-sh tests/scratch.sh
-sh tests/mouse.sh
-```
+[Search and ranking](docs/search.md) · [Configuration and troubleshooting](docs/configuration.md) · [CLI for agents](docs/agents.md) · [Design and related projects](docs/design.md) · [Build and release](docs/releasing.md)
 
-The scratch test requires a Unix host with Rex, jq, awk and a shell. It creates and restarts a disposable server on a private socket. It exercises the bundled configuration, chunked scrollback search, a simulated Pi session and the recovery plan. The mouse test also requires uv and an installed Python interpreter. It verifies native Rex clicks, wheel events and Kitty keyboard input on a separate private socket. The remaining tests require no Rex server.
-
-See [design decisions and related projects](docs/design.md).
+Screenshots use synthetic panes in an isolated Rex server. Tested with Rex 1.1.0-preview.4, API revision 69.

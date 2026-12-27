@@ -35,6 +35,12 @@ Reproduce the Go measurements with `go test -run '^$' -bench 'Benchmark(Search|I
 
 The scan cost grows roughly linearly with bytes and query terms on these inputs. Persistent history and analytical queries have different requirements and belong to a separate provider. [DuckDB's Go bindings](https://github.com/duckdb/duckdb-go#linking-a-static-library) would introduce native linking for the six release targets. The Go SQLite dependency remains for reading Codex identity records.
 
+## Onboarding and distribution
+
+[rex-workspaces](https://github.com/babarot/rex-workspaces) demonstrates a task before showing setup and includes an agent skill in its releases. [RexAgentRestore](https://github.com/pattont/RexAgentRestore) illustrates what changes after restart and provides a dedicated install command. [rex-tracks](https://github.com/xeind/rex-tracks) describes which actions appear in the palette after the Lua plugin loads.
+
+Bront shows the same search in two terminal sizes. The [first run](../README.md) ends with a useful query. [Agents](agents.md) get a noninteractive path with version, checksum, machine-readable settings and verification steps. The [installer](configuration.md) keeps the Lua module and executable together. A palette action opens a terminal layer for Preferences. Rex prevents a running Lua key handler from reloading its own configuration, so the editor performs validation and reload in a separate process.
+
 ## Related projects
 
 - [rex-goto](https://github.com/sfrieds3/rex-goto) offers fzf search over pane lines and agent transcripts, including multi-host scrollback.

@@ -23,4 +23,39 @@ local function setup(config)
   enable("recover", false)
 end
 
-return { setup = setup }
+-- Keep manual setup independent of the installer. Preferences edits only a
+-- generated, versioned stanza and never serializes arbitrary Lua callbacks.
+local function managed(json)
+  local entry = rex.json.decode(json)
+  local p = entry.settings
+  local function key(value) if value ~= "" then return value end end
+  setup{
+    binary = entry.binary,
+    grep = p.search and {key=key(p.search_key), order=p.order, sort=p.sort},
+    launch = p.launch and {split_key=key(p.split_key), tab_key=key(p.tab_key), yolo=p.yolo},
+    navigation = p.navigation and {back_key=key(p.back_key), forward_key=key(p.forward_key)},
+    reorder = p.reorder and {reorder_key=key(p.reorder_key)},
+    recover = p.audit,
+  }
+  rex.action{
+    name = "bront_preferences", title = "Bront · Preferences…",
+    keywords = "settings shortcuts configure",
+    run = function(ctx)
+      local target = assert(rex.call("target.resolve", {
+        kinds={"block"}, queries={assert(ctx.block_id, "Select a pane first")},
+        scope={session=ctx.session_id},
+      })).results[1].target
+      return assert(rex.session.new_layer{
+        session_id=ctx.session_id, window_id=assert(target.window_id), focus=true,
+        bounds={0.12,0.08,0.76,0.84},
+        layout=rex.layout.block{
+          flavor="com.superlogical.terminal.shell", label="Bront preferences",
+          options={shell="none",command={entry.binary,"preferences","--config",entry.config},
+                   exit={on_completion=true}},
+        },
+      })
+    end,
+  }
+end
+
+return { setup = setup, managed = managed }

@@ -18,7 +18,7 @@ If the agent cannot confirm an independent fork, Bront stops. After a timeout, c
 
 ## Permission prompts
 
-`launch.yolo` defaults to `false`. To opt in, add `yolo = true` to the existing `launch` table in Rex's `init.lua`. Reload the configuration after changing it. Set it to `false` or remove it to return to normal agent defaults on subsequent launches.
+In **Bront · Preferences**, **Skip permissions** starts off. Enabling it requires confirmation. For manual Lua installations, `launch.yolo` defaults to `false`. To opt in, add `yolo = true` to the existing `launch` table in Rex's `init.lua`. Reload the configuration after changing it. Set it to `false` or remove it to return to normal agent defaults on subsequent launches.
 
 | Agent | Added argument for fresh chats and direct forks |
 | --- | --- |

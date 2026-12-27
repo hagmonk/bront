@@ -24,7 +24,7 @@ By default the preview opens on the strongest matching field or excerpt. Lines a
 
 Click a result to select it. Double-click it to focus the live pane. Click a highlighted occurrence to select it, or click the query to move the caret. The wheel over the list moves one pane at a time. Over the preview it scrolls the rendered text one row at a time without changing the selected match. The same regions work when stacked. Match navigation recenters the preview. Keyboard shortcuts in the footer are clickable.
 
-Click the pane sort or the match order in the list heading to cycle them independently. To set defaults in Rex, edit the existing `grep` options and reload the configuration.
+Click the pane sort or the match order in the list heading to cycle them independently. Set persistent defaults under **Bront · Preferences → Search defaults**. For manual Lua installations, edit the existing `grep` options and reload the configuration.
 
 ```lua
 grep = { key = "ctrl+b>/", sort = "relevance", order = "newest" },
