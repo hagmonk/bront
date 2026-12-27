@@ -54,6 +54,21 @@ Turn on **Reorder tabs** in **Bront · Preferences** and save. Each time you pre
 
 Managed installs remember the mode across Rex reloads and restarts. Existing tab order stays in Rex. The in-memory input history used for search and catching up resets on reload.
 
+### Remote sessions
+
+Sorting runs on the Rex server that owns the session. If local tabs move but remote tabs stay put, check the host above the session in the sidebar. Each server has its own switch and pause state.
+
+In a terminal **on that host**, [install Bront](../README.md#start-here) if needed, then enable or resume sorting with `./bront settings reorder=true` from the extracted directory. On Windows use `.\bront.exe settings reorder=true`. For a fresh Windows install dedicated to sorting, run these commands in PowerShell.
+
+```powershell
+.\bront.exe install
+.\bront.exe settings search=false launch=false navigation=false cleanup=false reorder=true
+```
+
+From the client machine, run `rex -S HOST keymap --json` with the server name from `rex hosts`. Look for an `enter` binding with action `client.key.forward` and a source ending in `bront.lua` plus a line number. A paused server still has the binding. Check `bront settings` on that host for `reorder_paused`. Sorting starts with the next Enter press.
+
+### Custom input keys
+
 Manual Lua setups can specify which keys count and an optional shortcut. A reload restores the configured starting mode. Set `paused = true` to start paused.
 
 ```lua
