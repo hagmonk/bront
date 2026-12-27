@@ -1,6 +1,12 @@
 # Bront for Rex
 
-**Find the conversation you remember, even when every tab is called “Codex”.** Search across your open [Rex](https://www.superlogical.com/rex) sessions, read the surrounding scrollback and press **Enter** to go back to work.
+Keep track of open terminals and agent conversations across [Rex](https://www.superlogical.com/rex) sessions. Enable just the features you use in [Bront Preferences](#make-it-yours).
+
+- **[Search all panes](docs/search.md)** by conversation title, project, command or scrollback. Preview a match and press **Enter** to return to the pane.
+- **[Launch or fork](docs/launch.md)** in a new split or tab. Branch the current Pi, Hermes, Antigravity, Claude Code or Codex conversation while keeping the original open.
+- **[Go back and forward](docs/navigation.md)** across tabs and sessions, skipping closed destinations and other splits in the same tab.
+- **[Reorder tabs](docs/navigation.md#reorder)** by recent input so a noisy background process stays out of the way.
+- **[Check recovery coverage](docs/recovery.md)** before a restart. See which conversations Rex can resume and optionally set up fallback recovery.
 
 ![Bront searching nine Rex panes for KiCad. The symbol font conversation is first, with the original request and its surrounding lines visible.](docs/images/search.png)
 
@@ -23,10 +29,6 @@ Open **Bront · Preferences** in the command palette. Click a row or press **Ent
 ![Bront Preferences showing feature switches, search order and example Mac shortcuts](docs/images/preferences.png)
 
 Start with the palette. The shortcuts above are examples you can add later. Leave a shortcut blank to keep the existing Rex binding. Turn off any feature another plugin already handles.
-
-- **[Launch and fork](docs/launch.md)** lets you branch the conversation under the cursor into a new split or tab. The original stays open. Supports Pi, Hermes, Antigravity, Claude Code and Codex.
-- **[Back and forward](docs/navigation.md)** skips other splits of the current tab and closed destinations. **Reorder tabs** moves tabs with recent input to the front when asked.
-- **[Recovery audit](docs/recovery.md)** shows which chats Rex can resume. Automatic recovery requires separate setup. Installation starts no daemon.
 
 ## When you remember the last line
 

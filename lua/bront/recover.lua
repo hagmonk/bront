@@ -4,7 +4,7 @@ return function(opts)
   rex.action{
     name = "bront_audit", title = "Bront · Check recovery coverage",
     run = function(ctx)
-      local result, err = rex.exec({opts.binary, "recover", "audit"}, {timeout = 30})
+      local result, err = rex.exec(require("bront.command")(opts, "recover", "audit"), {timeout = 30})
       assert(result, err)
       assert(result.ok, result.stderr)
       local items = {}

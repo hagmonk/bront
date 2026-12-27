@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 
 	"github.com/hagmonk/bront/internal/fork"
 	"github.com/hagmonk/bront/internal/grep"
 	"github.com/hagmonk/bront/internal/install"
 	"github.com/hagmonk/bront/internal/recovery"
+	"github.com/hagmonk/bront/internal/recovery/rexcli"
 	"github.com/hagmonk/bront/lua"
 )
 
@@ -34,6 +36,13 @@ const usage = `Bront for Rex
 Run bront grep -h or bront recover -h for details.`
 
 func run(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "--rex-cli" {
+		if len(args) < 3 || !filepath.IsAbs(args[1]) {
+			return errors.New("--rex-cli requires an absolute path and a command")
+		}
+		ctx = rexcli.WithBinary(ctx, args[1])
+		args = args[2:]
+	}
 	if len(args) == 0 {
 		fmt.Println(usage)
 		return nil

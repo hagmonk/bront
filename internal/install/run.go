@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/hagmonk/bront/internal/recovery/rexcli"
 )
 
 type report struct {
@@ -33,7 +35,7 @@ func rex(ctx context.Context, args ...string) (report, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	args = append([]string{"--autostart=false"}, args...)
-	data, err := exec.CommandContext(ctx, "rex", append(args, "--json")...).Output()
+	data, err := exec.CommandContext(ctx, rexcli.Binary(ctx), append(args, "--json")...).Output()
 	decode := json.Unmarshal(data, &r)
 	for _, d := range r.Diagnostics {
 		if d.Severity == "error" {
@@ -131,6 +133,15 @@ func Run(ctx context.Context, args []string) error {
 				prefix += "\n"
 			}
 			suffix = "\n"
+		}
+		// The Rex server can have a much shorter PATH than this installer.
+		cli, e := exec.LookPath("rex")
+		if e != nil {
+			return e
+		}
+		b.Rex, e = filepath.Abs(cli)
+		if e != nil {
+			return e
 		}
 		b.Config = path
 		if b.Binary, err = deploy(path); err != nil {

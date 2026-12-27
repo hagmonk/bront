@@ -1,4 +1,5 @@
 -- Run from the project root with lua tests/launch.lua. No real terminal calls.
+package.path = "lua/?.lua;" .. package.path
 local setup = dofile("lua/bront/launch.lua")
 local actions, keys = {}, {}
 local ctx = { client_id = "client:source", session_id = "session:source", block_id = "block:source" }
@@ -7,7 +8,7 @@ local cwd = [[C:\project with spaces\example]]
 local fg, parent, identity, choose, seen, change
 local child = "98765432-10ab-49ab-8def-0123456789ab"
 local forked, failure, creations = child, nil, 0
-local focused, queued, calls
+local focused, queued, calls, subtitle
 local function result(kind)
   return function(args)
     assert(args.session_id == ctx.session_id)
@@ -59,6 +60,7 @@ rex = {
       for _, item in ipairs(args.items) do
         assert(not seen[item.id])
         seen[item.id] = item.title
+        if item.id == "same" then subtitle = item.subtitle end
       end
       if change then change() end
       if choose then
@@ -146,6 +148,7 @@ for _,tab in ipairs({false,true}) do
   forked=child
 end
 assert(run("agy")==nil and not seen.fork)
+assert(subtitle:find("Fork unavailable",1,true))
 assert(run("hermes",nil,"hermes","latest")==nil and not seen.fork)
 local previous=creations
 for _,bad in ipairs({id,id:upper(),"--help",""}) do

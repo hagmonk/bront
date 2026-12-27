@@ -151,6 +151,21 @@ type Event struct {
 	BlockID   string `json:"block_id"`
 }
 
+type binaryKey struct{}
+
+// WithBinary scopes an installed Rex CLI to this invocation. Leave the agent
+// search path alone, including when a fork starts a second process.
+func WithBinary(ctx context.Context, path string) context.Context {
+	return context.WithValue(ctx, binaryKey{}, path)
+}
+
+func Binary(ctx context.Context) string {
+	if path, ok := ctx.Value(binaryKey{}).(string); ok {
+		return path
+	}
+	return "rex"
+}
+
 // Client runs the rex CLI.
 type Client struct {
 	// Bin is the rex executable; "rex" resolves on PATH.
@@ -164,7 +179,7 @@ type Client struct {
 func (c Client) command(ctx context.Context, args ...string) *exec.Cmd {
 	bin := c.Bin
 	if bin == "" {
-		bin = "rex"
+		bin = Binary(ctx)
 	}
 	full := []string{"--autostart=false"}
 	if c.Server != "" {

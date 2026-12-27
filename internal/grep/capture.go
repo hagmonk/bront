@@ -14,13 +14,14 @@ import (
 	"time"
 
 	"github.com/hagmonk/bront/internal/recovery"
+	"github.com/hagmonk/bront/internal/recovery/rexcli"
 )
 
 //go:embed capture.lua
 var capture string
 
 func rex(ctx context.Context, args ...string) *exec.Cmd {
-	return exec.CommandContext(ctx, "rex", append([]string{"--autostart=false"}, args...)...)
+	return exec.CommandContext(ctx, rexcli.Binary(ctx), append([]string{"--autostart=false"}, args...)...)
 }
 
 // Stream one pane at a time to avoid buffering the entire JSON response.

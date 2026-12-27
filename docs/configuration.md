@@ -19,6 +19,7 @@ The installer copies the binary and its embedded Lua module into a versioned dir
 ## Something went wrong
 
 - **No Bront actions** — confirm that the Rex CLI is on PATH, the server is running locally and `rex config check --json` reports the intended file. For custom paths set `REX_CONFIG` consistently for the server and CLI. Install on each server where you want Bront.
+- **Fork is missing** — check the subtitle under the current agent. Bront needs a verified conversation ID. If lookup fails, rerun `./bront install` from a terminal where `rex version` works. The installer records that CLI path for actions, even if Rex started with a smaller PATH. Reinstall after moving the CLI.
 - **Shortcut has no effect** — check `rex keymap` for conflicts, including client shortcuts. Leave the field blank if another plugin owns it.
 - **Changed file** — reopen Preferences after any other edits. Bront checks a candidate with `rex config check` before replacing the file and attempts rollback on reload failure. After an interrupted write, inspect the config and any backup. Only remove a leftover `init.lua.bront-lock` directory after confirming no update is running.
 - **Manual setup detected** — save your existing setup and remove only that call before running the installer. Reapply desired options in Preferences or with [the CLI](agents.md). Keep manual setup if you need custom callbacks, a transcript provider, custom input keys or a symlinked config.
@@ -31,6 +32,7 @@ For advanced setups, keep the executable and bundled `bront.lua` together in a p
 local dir = "/absolute/path/to/bront"
 dofile(dir .. "/bront.lua").setup{
   binary = dir .. "/bront",
+  -- rex_cli = "/absolute/path/to/rex",  -- if the server cannot find rex
   grep = { key = "ctrl+b>/", sort = "relevance", order = "newest" },
   launch = { split_key = "cmd+enter", tab_key = "cmd+t", yolo = false },
   navigation = { back_key = "alt+cmd+[", forward_key = "alt+cmd+]" },

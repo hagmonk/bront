@@ -24,6 +24,7 @@ type stanza struct {
 	Binary   string   `json:"binary"`
 	Config   string   `json:"config"`
 	Settings Settings `json:"settings"`
+	Rex      string   `json:"rex,omitempty"` // Absent from v0.1.0 installations.
 }
 
 func (b stanza) render() string {

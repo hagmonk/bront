@@ -10,7 +10,7 @@ local function setup(config)
     if opts == false then return end
     if opts == true then opts = {} end
     assert(type(opts) == "table", name .. " must be a boolean or an options table")
-    local values = { binary = binary }
+    local values = { binary = binary, rex_cli = config.rex_cli }
     for k, v in pairs(opts) do values[k] = v end
     if name == "reorder" or name == "grep" then values.latest = latest end
     if name == "reorder" and not values.input_keys then values.input_keys = {"enter"} end
@@ -30,7 +30,7 @@ local function managed(json)
   local p = entry.settings
   local function key(value) if value ~= "" then return value end end
   setup{
-    binary = entry.binary,
+    binary = entry.binary, rex_cli = entry.rex,
     grep = p.search and {key=key(p.search_key), order=p.order, sort=p.sort},
     launch = p.launch and {split_key=key(p.split_key), tab_key=key(p.tab_key), yolo=p.yolo},
     navigation = p.navigation and {back_key=key(p.back_key), forward_key=key(p.forward_key)},
@@ -50,7 +50,8 @@ local function managed(json)
         bounds={0.12,0.08,0.76,0.84},
         layout=rex.layout.block{
           flavor="com.superlogical.terminal.shell", label="Bront preferences",
-          options={shell="none",command={entry.binary,"preferences","--config",entry.config},
+          options={shell="none",command=require("bront.command")(
+                     {binary=entry.binary, rex_cli=entry.rex}, "preferences", "--config", entry.config),
                    exit={on_completion=true}},
         },
       })

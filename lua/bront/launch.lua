@@ -1,4 +1,5 @@
 -- Launch from the block that invoked the action, even if focus moves in the picker.
+local helper = require("bront.command")
 local terminal = "com.superlogical.terminal"
 local agents = {
   { id = "pi", name = "Pi", fork = { "pi", "--fork" } },
@@ -24,13 +25,13 @@ local function recognize(proc)
 end
 
 local function identify(opts, scope)
-  local result = rex.exec({ opts.binary, "identify", "--session", scope.session_id,
-                            "--block", scope.block_id }, { timeout = 5 })
+  local result = rex.exec(helper(opts, "identify", "--session", scope.session_id,
+                            "--block", scope.block_id), { timeout = 5 })
   if result and result.ok then
     local decoded = rex.json.decode(result.stdout)
     if type(decoded) == "table" and known[decoded.agent] then return decoded end
   end
-  return {}
+  return {reason="Conversation lookup failed"}
 end
 
 local function inspect(opts, scope)
@@ -46,6 +47,7 @@ local function inspect(opts, scope)
   local agent = detected or found.agent
   return {
     agent = agent, id = agent == found.agent and not found.reason and found.id or nil,
+    reason = found.reason,
     cwd = cwd or (agent == found.agent and found.cwd or nil), foreground = fg,
   }
 end
@@ -65,9 +67,9 @@ end
 
 -- ACP forks return a persistent child. Only its ID may reach --resume.
 local function branch(opts, agent, source)
-  local result, err = rex.exec({
-    opts.binary, "fork", "--agent", agent.id, "--parent", source.id, "--cwd", source.cwd,
-  }, {timeout=30})
+  local result, err = rex.exec(helper(opts,
+    "fork", "--agent", agent.id, "--parent", source.id, "--cwd", source.cwd
+  ), {timeout=30})
   assert(result, err)
   assert(result.ok, result.stderr or "Could not fork conversation")
   local child = rex.json.decode(result.stdout)
@@ -131,8 +133,13 @@ local function launch(opts, ctx, tab)
     choices[id] = { label = label, command = command }
   end
   if current then
-    offer("same", "New " .. current.name, current.name, agent_command(current, opts.yolo), "Start a fresh conversation")
-    if valid_id(current, source.id) and (current.fork or (source.cwd and source.cwd ~= "")) then
+    local can_fork = valid_id(current, source.id) and (current.fork or (source.cwd and source.cwd ~= ""))
+    local subtitle = "Start a fresh conversation"
+    if not can_fork then
+      subtitle = "Fork unavailable · " .. (source.reason or "No verified conversation")
+    end
+    offer("same", "New " .. current.name, current.name, agent_command(current, opts.yolo), subtitle)
+    if can_fork then
       offer("fork", "Fork this " .. current.name .. " conversation", current.name .. " fork")
     end
   end

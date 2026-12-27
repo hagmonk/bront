@@ -31,7 +31,7 @@ return function(opts)
         kinds = {"block"}, queries = {bid}, scope = {session = sid},
       }))
       local target = assert(r.results[1].target, "Source pane closed")
-      local command = {opts.binary, "grep", "--pick", "--dismiss-on-blur", "--origin-session", sid}
+      local command = require("bront.command")(opts, "grep", "--pick", "--dismiss-on-blur", "--origin-session", sid)
       if opts.sort then table.insert(command, "--sort=" .. opts.sort) end
       if opts.order then table.insert(command, "--order=" .. opts.order) end
       if ctx.client_id then
