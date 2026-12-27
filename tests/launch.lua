@@ -1,20 +1,36 @@
 -- Run from the project root with lua tests/launch.lua. No real terminal calls.
 local setup = dofile("lua/bront/launch.lua")
 local actions, keys = {}, {}
-local ctx = { session_id = "session:source", block_id = "block:source" }
+local ctx = { client_id = "client:source", session_id = "session:source", block_id = "block:source" }
 local id = "01234567-89ab-4def-82ab-0123456789ab"
 local cwd = [[C:\project with spaces\example]]
 local fg, parent, identity, choose, seen, change, pending
+local focused, queued, calls
 local function result(kind)
   return function(args)
     assert(args.session_id == ctx.session_id)
     assert(args.focus == true and args.layout.options.cwd == cwd)
     if kind == "split" then assert(args.anchor_id == ctx.block_id) end
     args.kind = kind
+    args.block_ids = {"block:new"}
+    if kind == "tab" then args.window_id = "window:new" end
     return args
   end
 end
 rex = {
+  call = function(method, args)
+    if method=="session.focus_block" then
+      assert(args.session_id==ctx.session_id and args.block_id=="block:new")
+      focused = args.block_id
+      return {revision=2}
+    end
+    assert(method=="target.resolve" and args.queries[1]==focused and args.scope.session==ctx.session_id)
+    return {results={{target={session_id=ctx.session_id,block_id=focused,window_id="window:split"}}}}
+  end,
+  client = {queue=function(action,args)
+    assert(action=="session.select" and args.session_id==ctx.session_id and focused=="block:new")
+    queued, calls=args.window_id,calls+1
+  end},
   action = function(action) actions[action.name] = action.run end,
   bind = function(key, action) keys[key] = action end,
   session = {new_split = result("split"), new_window = result("tab")},
@@ -70,7 +86,19 @@ local function run(name, selection, agent, conversation, tab)
   fg = {name = name, pid = 7, cwd = cwd}
   identity = agent and {agent = agent, id = conversation}
   choose = selection
-  return actions[tab and "bront_tab" or "bront_split"](ctx)
+  focused, queued, calls = nil, nil, 0
+  local r = actions[tab and "bront_tab" or "bront_split"](ctx)
+  if r and r.kind then
+    assert(focused=="block:new")
+    if ctx.client_id then
+      assert(calls==1 and queued==(tab and "window:new" or "window:split"))
+    else
+      assert(calls==0)
+    end
+  else
+    assert(not focused and not queued)
+  end
+  return r
 end
 local function command(r) return table.concat(r.layout.options.command, " ") end
 -- Fork only the source conversation, in both launchers. Fresh starts
@@ -147,4 +175,6 @@ setup{binary = "bront", yolo = false}
 assert(command(run("sh","codex")) == "codex")
 assert(command(run("codex", "fork", "codex", id)) == "codex fork " .. id)
 assert(command(run("claude", "fork", "claude", id)) == "claude --fork-session --resume " .. id)
+ctx.client_id = nil
+assert(run("sh","shell").kind=="split")
 print("launch tests passed")

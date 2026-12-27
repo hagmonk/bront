@@ -24,11 +24,14 @@ exec "$tmp/bront" "\$@"
 EOF
 chmod +x "$tmp/picker"
 cat > "$tmp/init.lua" <<EOF
+-- Stub only the interactive choice. Use the real Rex launch and focus APIs.
+rex.ui.pick = function() return "custom_1" end
 dofile("$tmp/bront.lua").setup{
  binary = "$tmp/picker",
  grep = {key = "ctrl+b>/"},
  navigation = {back_key = "alt+cmd+[", forward_key = "alt+cmd+]"},
- launch = {split_key = "cmd+enter", tab_key = "cmd+t"},
+ launch = {split_key = "cmd+enter", tab_key = "cmd+t",
+           programs = {{title = "Fixture", command = {"/bin/cat"}}}},
  reorder = {input_keys = {"enter"}, reorder_key = "ctrl+shift+o"},
  recover = true,
 }
@@ -81,4 +84,16 @@ rex server start --config "$tmp/init.lua" --state-dir "$tmp/state" >/dev/null
 bront recover restore --state-dir "$tmp/backup" > "$tmp/plan"
 grep -F "$bid" "$tmp/plan" | grep -F 'would resume'
 test ! -e "$tmp/backup/restore.json"
+# Exercise the real launcher without invoking an agent or a desktop client.
+fixture=$(rex --autostart=false new Before --json --shell=none -- /bin/cat)
+sid=$(printf '%s' "$fixture" | jq -er .session_id)
+bid=$(printf '%s' "$fixture" | jq -er '.initial_windows[0].block_ids[0]')
+for action in bront_split bront_tab; do
+  args=$(jq -nc --arg s "$sid" --arg b "$bid" --arg action "$action" '{session_id:$s,block_id:$b,action:$action}')
+  rex --autostart=false api call client.action "$args" > "$tmp/response"
+  target=$(jq -er '.result.block_ids[0]' "$tmp/response")
+  window=$(jq -er --arg sid "$sid" '.client_actions[] | select(.action=="session.select" and .args.session_id==$sid) | .args.window_id' "$tmp/response")
+  rex --autostart=false session inspect "$sid" --json | jq -e --arg target "$target" --arg window "$window" \
+    '.active_window_id==$window and any(.windows[]; .window_id==$window and .focused_block_id==$target)' >/dev/null
+done
 printf "scratch test passed\\n"

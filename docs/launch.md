@@ -2,7 +2,7 @@
 
 Use **Bront · Launch or fork in a split** or **Bront · Launch or fork in a tab** from the Rex palette. To bind Command-Return or Command-T, set `split_key = "cmd+enter"` or `tab_key = "cmd+t"` in the launch options. Both shortcuts replace Rex defaults. Omit either key to leave its default alone.
 
-The [Rex picker](https://www.superlogical.com/rex/docs/customize/custom-ui) offers a fresh instance of the detected agent first, then a fork when available, a shell, and other agents. Only the conversation in the invoking pane can be forked. The other agents always start fresh. The launch uses the source terminal's directory and the host's usual executable search path. Direct forks need a verified conversation ID from `bront identify`. Check that the configured binary is reachable by Rex if the direct option is missing. A foreground process change, a changed ID or a changed directory during selection cancels a direct fork.
+The [Rex picker](https://www.superlogical.com/rex/docs/customize/custom-ui) offers a fresh instance of the detected agent first, then a fork when available, a shell, and other agents. Only the conversation in the invoking pane can be forked. The other agents always start fresh. After creating a split or tab, Bront focuses the returned pane ID and queues selection of its window on the invoking client. The launch uses the source terminal's directory and the host's usual executable search path. Direct forks need a verified conversation ID from `bront identify`. Check that the configured binary is reachable by Rex if the direct option is missing. A foreground process change, a changed ID or a changed directory during selection cancels a direct fork.
 
 | Program | Fork this conversation |
 | --- | --- |

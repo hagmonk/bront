@@ -161,7 +161,24 @@ local function launch(opts, ctx, tab)
            "Provide a command as an argument list")
     for _, arg in ipairs(command) do assert(type(arg) == "string", "Invalid command argument") end
   end
-  return create(scope, tab, choice.label, source.cwd, command)
+  local created = create(scope, tab, choice.label, source.cwd, command)
+  -- Rex tracks focused blocks on the session and window selection on
+  -- the client. Hand off after the native picker returns to its client.
+  local block = assert(created.block_ids and created.block_ids[1], "Missing new pane ID")
+  assert(rex.call("session.focus_block", {session_id=scope.session_id, block_id=block}))
+  if ctx.client_id then
+    local window = created.window_id
+    if not window then
+      local result = assert(rex.call("target.resolve", {
+        kinds={"block"}, queries={block}, scope={session=scope.session_id},
+      }))
+      local target = assert(result.results[1].target, "New pane closed")
+      assert(target.block_id == block and target.session_id == scope.session_id, "New pane moved")
+      window = assert(target.window_id, "Missing split window")
+    end
+    rex.client.queue("session.select", {session_id=scope.session_id, window_id=window})
+  end
+  return created
 end
 
 return function(opts)
