@@ -29,21 +29,7 @@ Local Apple M4 Max, 64 synthetic panes with 128-byte log lines, mean of five sea
 
 At 256 MiB the common query allocated about 51 KB per search, down from 571 MB. These are cumulative allocations per operation. The snapshot itself also consumes memory. Indexing 256 MiB of already decoded mixed-case text took 314 ms and allocated another 303 MB. Comparing a fresh copy of identical text took 5.6 ms. Replacing one 4 MiB pane took 9.3 ms. These refresh measurements exclude Rex transport and JSON decoding.
 
-Reproduce the Go measurements with `go test -run '^
-
-- [rex-goto](https://github.com/sfrieds3/rex-goto) offers fzf search over pane lines and agent transcripts, including multi-host scrollback.
-- [rex-tracks](https://github.com/xeind/rex-tracks) combines Go with a Lua picker for session discovery, summaries and recovery.
-- [RexAgentRestore](https://github.com/pattont/RexAgentRestore) audits coverage and defers to trusted [native records](https://www.superlogical.com/rex/docs/features/session-restore).
-- [raptorpack](https://github.com/evgeny-golubev/raptorpack) includes a recovery extension named rex-resume.
-
-Bront can be used alongside a preferred launcher, search picker or recovery tool. Disable overlapping features in setup and run only one fallback daemon. A future provider can supply named conversations without moving history collection or analysis into Bront. -bench 'Benchmark(Search|Index)
-
-- [rex-goto](https://github.com/sfrieds3/rex-goto) offers fzf search over pane lines and agent transcripts, including multi-host scrollback.
-- [rex-tracks](https://github.com/xeind/rex-tracks) combines Go with a Lua picker for session discovery, summaries and recovery.
-- [RexAgentRestore](https://github.com/pattont/RexAgentRestore) audits coverage and defers to trusted [native records](https://www.superlogical.com/rex/docs/features/session-restore).
-- [raptorpack](https://github.com/evgeny-golubev/raptorpack) includes a recovery extension named rex-resume.
-
-Bront can be used alongside a preferred launcher, search picker or recovery tool. Disable overlapping features in setup and run only one fallback daemon. A future provider can supply named conversations without moving history collection or analysis into Bront. -benchtime=5x -benchmem ./internal/grep`.
+Reproduce the Go measurements with `go test -run '^$' -bench 'Benchmark(Search|Index)$' -benchtime=5x -benchmem ./internal/grep`.
 
 The scan cost grows roughly linearly with bytes and query terms on these inputs. Persistent history and analytical queries have different requirements and belong to a separate provider. [DuckDB's Go bindings](https://github.com/duckdb/duckdb-go#linking-a-static-library) would introduce native linking for the six release targets. The Go SQLite dependency remains for reading Codex identity records.
 
