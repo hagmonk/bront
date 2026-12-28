@@ -13,7 +13,7 @@ Here and below, substitute the full executable path for `bront`. The following i
 
 ```sh
 set -e
-tag=v0.5.0
+tag=v0.5.1
 name=bront-$tag-darwin-arm64
 cd "$(mktemp -d)"
 gh release download "$tag" --repo hagmonk/bront -p "$name.tar.gz" -p SHA256SUMS

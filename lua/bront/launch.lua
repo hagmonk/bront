@@ -102,14 +102,24 @@ local function agent_command(agent, yolo, id)
   return argv
 end
 
-local function create(scope, tab, label, cwd, command, initial_input)
+local function can_select_tab(ctx)
+  if not ctx.client_id or not rex.client.inspect then return false end
+  local ok, client = pcall(rex.client.inspect, {client_id=ctx.client_id})
+  if not ok then return false end
+  for _, action in ipairs(client and client.actions or {}) do
+    if action.name == "session.select" then return true end
+  end
+  return false
+end
+
+local function create(scope, tab, label, cwd, command, initial_input, defer_focus)
   local layout = rex.layout.block{
     flavor = terminal .. ".shell", label = label,
     options = { cwd = cwd, command = command, initial_input = initial_input },
   }
   if tab then
     return assert(rex.session.new_window{
-      session_id = scope.session_id, window_label = label, focus = true, layout = layout,
+      session_id = scope.session_id, window_label = label, focus = not defer_focus, layout = layout,
     })
   end
   local size = assert(rex.block.call(terminal, "size", scope))
@@ -198,15 +208,18 @@ local function launch(opts, ctx, tab)
            "Provide a command as an argument list")
     for _, arg in ipairs(command) do assert(type(arg) == "string", "Invalid command argument") end
   end
-  local ok, created = pcall(create, scope, tab, choice.label, source.cwd, command, initial_input)
+  -- Let the invoking app activate the new tab once the picker action has
+  -- returned. Activating here can make the queued selection a no-op.
+  local defer_focus = tab and can_select_tab(ctx)
+  local ok, created = pcall(create, scope, tab, choice.label, source.cwd, command, initial_input, defer_focus)
   if not ok then
     if child then error("Fork created. Resume " .. child .. " manually. " .. tostring(created), 0) end
     error(created, 0)
   end
-  -- Rex tracks focused blocks on the session and window selection on
-  -- the client. Hand off after the native picker returns to its client.
   local block = assert(created.block_ids and created.block_ids[1], "Missing new pane ID")
-  assert(rex.call("session.focus_block", {session_id=scope.session_id, block_id=block}))
+  if not defer_focus then
+    assert(rex.call("session.focus_block", {session_id=scope.session_id, block_id=block}))
+  end
   if ctx.client_id then
     local window = created.window_id
     if not window then

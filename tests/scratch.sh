@@ -117,6 +117,39 @@ for action in bront_split bront_tab; do
   rex --autostart=false session inspect "$sid" --json | jq -e --arg target "$target" --arg window "$window" \
     '.active_window_id==$window and any(.windows[]; .window_id==$window and .focused_block_id==$target)' >/dev/null
 done
+# Model a Mac client that applies session.select only after client.action
+# returns. Reposition the new tab before processing the queued selection.
+rex --autostart=false do -s "$sid" -b "$target" --for 8s --fail-fast - session="$sid" block="$target" <<'LUA' > "$tmp/selection"
+local s,b=rex.args.session,rex.args.block
+local before=assert(rex.call("session.attach",{session_id=s})).view
+assert(rex.call("client.keymap",{actions={
+  {name="session.select",kind="client",title="Go to Session"},
+}}))
+local r=assert(rex.call("client.action",{action="bront_tab",session_id=s,block_id=b,origin="key"}))
+local w,p=r.result.window_id,r.result.block_ids[1]
+local selection=r.client_actions[1]
+assert(#r.client_actions==1 and selection.action=="session.select")
+assert(selection.args.session_id==s and selection.args.window_id==w)
+local function active() return assert(rex.call("session.view",{session_id=s})).active_window_id end
+assert(active()==before.active_window_id and active()~=w)
+assert(rex.call("session.move_window",{session_id=s,window_id=w,before_window_id=before.windows[1].window_id}))
+assert(rex.call("session.focus_window",selection.args))
+assert(active()==w)
+local terminal="com.superlogical.terminal"
+local function check()
+  local screen=assert(rex.block.call(terminal,"format",{session_id=s,block_id=p})).content
+  if screen:find("zdone",1,true) then print("selected"); rex.stop() end
+end
+rex.on("block_event",function(_,ev)
+  if ev.block_id==p and ev.name=="bell" then check() end
+end)
+-- Only the sentinel is addressed. The first key follows actual session focus.
+assert(rex.call("client.key",{session_id=s,key={key="key_z",action="press",mods="",
+  consumed_mods="",text="z",unshifted_codepoint=122,composing=false}}))
+assert(rex.block.call(terminal,"input",{session_id=s,block_id=p,parts={{text="done\7\r"}}}))
+check()
+LUA
+grep -qx selected "$tmp/selection"
 # Run a real shell pipeline in both destinations. Pin a clean shell for
 # the fixture so no interactive user history or startup scripts are touched.
 cat >> "$tmp/init.lua" <<'LUA'

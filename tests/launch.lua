@@ -8,11 +8,11 @@ local cwd = [[C:\project with spaces\example]]
 local fg, parent, identity, choose, seen, change
 local child = "98765432-10ab-49ab-8def-0123456789ab"
 local forked, failure, creations = child, nil, 0
-local focused, queued, calls, subtitle
+local focused, queued, calls, subtitle, desktop
 local function result(kind)
   return function(args)
     assert(args.session_id == ctx.session_id)
-    assert(args.focus == true and args.layout.options.cwd == cwd)
+    assert(args.focus == (kind == "split" or not desktop) and args.layout.options.cwd == cwd)
     if kind == "split" then assert(args.anchor_id == ctx.block_id) end
     creations = creations + 1
     if failure == "create" then error("disconnected") end
@@ -33,7 +33,7 @@ rex = {
     return {results={{target={session_id=ctx.session_id,block_id=focused,window_id="window:split"}}}}
   end,
   client = {queue=function(action,args)
-    assert(action=="session.select" and args.session_id==ctx.session_id and focused=="block:new")
+    assert(action=="session.select" and args.session_id==ctx.session_id)
     queued, calls=args.window_id,calls+1
   end},
   action = function(action) actions[action.name] = action.run end,
@@ -99,7 +99,7 @@ local function run(name, selection, agent, conversation, tab)
   focused, queued, calls = nil, nil, 0
   local r = actions[tab and "bront_tab" or "bront_split"](ctx)
   if r and r.kind then
-    assert(focused=="block:new")
+    if tab and desktop then assert(not focused) else assert(focused=="block:new") end
     if ctx.client_id then
       assert(calls==1 and queued==(tab and "window:new" or "window:split"))
     else
@@ -173,6 +173,13 @@ assert(not pcall(run, "pi", "fork", "pi", id))
 assert(not pcall(setup, {binary = "bront", yolo = "false"}))
 change = nil
 setup{binary = "bront", yolo = true, programs = {{title="Custom", command={"codex","--help"}}}}
+-- Native clients must still have a real activation left to perform after
+-- the picker returns. Other clients need server-side activation.
+rex.client.inspect = function(args)
+  assert(args.client_id==ctx.client_id)
+  return {actions={{name="session.select"}}}
+end
+desktop = true
 local flags = {
   codex = " --dangerously-bypass-approvals-and-sandbox",
   claude = " --dangerously-skip-permissions",
@@ -219,6 +226,12 @@ setup{binary = "bront", yolo = false}
 assert(command(run("sh","codex")) == "codex")
 assert(command(run("codex", "fork", "codex", id)) == "codex fork " .. id)
 assert(command(run("claude", "fork", "claude", id)) == "claude --fork-session --resume " .. id)
+desktop = false
+rex.client.inspect = function() return {actions={{name="client.tab.goto"}}} end
+assert(run("sh","shell",nil,nil,true).focus)
+rex.client.inspect = function() error("client unavailable") end
+assert(run("sh","shell",nil,nil,true).focus)
 ctx.client_id = nil
+assert(run("sh","shell",nil,nil,true).focus)
 assert(run("sh","shell").kind=="split")
 print("launch tests passed")
