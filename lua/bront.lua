@@ -20,6 +20,7 @@ local function setup(config)
   enable("launch", true)
   enable("navigation", true)
   enable("cleanup", true)
+  enable("inspect", true)
   enable("reorder", false)
   enable("recover", false)
 end
@@ -39,6 +40,7 @@ local function managed(json)
                              config_path=entry.config},
     recover = p.audit,
     cleanup = p.cleanup,
+    inspect = p.inspect,
   }
   rex.action{
     name = "bront_preferences", title = "Bront · Preferences…",

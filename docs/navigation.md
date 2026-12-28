@@ -62,7 +62,7 @@ In a terminal **on that host**, [install Bront](../README.md#start-here) if need
 
 ```powershell
 .\bront.exe install
-.\bront.exe settings search=false launch=false navigation=false cleanup=false reorder=true
+.\bront.exe settings search=false launch=false navigation=false cleanup=false inspect=false reorder=true
 ```
 
 From the client machine, run `rex -S HOST keymap --json` with the server name from `rex hosts`. Look for an `enter` binding with action `client.key.forward` and a source ending in `bront.lua` plus a line number. A paused server still has the binding. Check `bront settings` on that host for `reorder_paused`. Sorting starts with the next Enter press.

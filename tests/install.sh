@@ -31,7 +31,15 @@ GO
 go build -o "$tmp/pi" "$tmp/pi.go"
 cp "$REX_CONFIG" "$tmp/installed"
 cat >> "$REX_CONFIG" <<'LUA'
+rex.ui.input = function(args)
+  assert(args.value:find("pi --session 12345678-1234-1234-1234-123456789abc", 1, true))
+  return "must not execute or return this"
+end
 rex.ui.pick = function(args)
+  if args.items[1].id == "reveal" then
+    assert(args.title:find("pi · PID", 1, true))
+    return "reveal"
+  end
   local r = rex.exec({"/usr/bin/which", "rex"})
   assert(not r.ok, "expected a restricted server PATH")
   assert(args.items[2].id == "fork" and args.items[2].title == "Fork this Pi conversation",
@@ -43,7 +51,7 @@ rx config reload >/dev/null
 source=$(rx new Source --json --shell=none -- "$tmp/pi" --session 12345678-1234-1234-1234-123456789abc)
 sid=$(echo "$source"|jq -er .session_id)
 bid=$(echo "$source"|jq -er '.initial_windows[0].block_ids[0]')
-for action in bront_split bront_tab; do
+for action in bront_split bront_tab bront_inspect; do
   args=$(jq -nc --arg s "$sid" --arg b "$bid" --arg a "$action" '{session_id:$s,block_id:$b,action:$a}')
   rx api call client.action "$args" >/dev/null
 done
@@ -81,7 +89,7 @@ rx ls --json | jq -e --arg a "$sid" --arg b "$busy" --arg c "$hidden" \
 rx session kill "$sid" "$busy" "$hidden" >/dev/null
 cp "$tmp/installed" "$REX_CONFIG"
 "$b" settings | jq -e '.search and .launch and .navigation and .cleanup and (.yolo or .audit or .reorder | not)' >/dev/null
-"$b" settings search=false launch=false navigation=false cleanup=false | jq -e '.search==false' >/dev/null
+"$b" settings search=false launch=false navigation=false cleanup=false inspect=false | jq -e '.search==false' >/dev/null
 rx keymap --json | jq -e '[.actions[].name|select(startswith("bront_"))]==["bront_preferences"]' >/dev/null
 "$b" settings search=true order=newest 'search_key=ctrl+b>/' >"$tmp/options"
 "$b" install

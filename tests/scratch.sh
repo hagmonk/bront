@@ -36,7 +36,7 @@ dofile("$tmp/bront.lua").setup{
  recover = true,
 }
 EOF
-"$BRONT_REX" --autostart=false config check "$tmp/init.lua" --json | jq -e '(.diagnostics | length) == 0 and (.actions | length) == 8 and (.bindings | length) == 7' >/dev/null
+"$BRONT_REX" --autostart=false config check "$tmp/init.lua" --json | jq -e '(.diagnostics | length) == 0 and (.actions | length) == 9 and (.bindings | length) == 7' >/dev/null
 cat > "$tmp/rex" <<'EOF'
 #!/bin/sh
 exec "$BRONT_REX" -S "$BRONT_SOCKET" "$@"

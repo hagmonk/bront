@@ -31,7 +31,14 @@ func TestUpgradeFromBeforeCleanup(t *testing.T) {
 	b.Settings.SearchKey = "ctrl+b>/"
 	b.Settings.Navigation = false
 	b.Settings.Yolo = true
-	legacy := strings.Replace(b.render(), `"cleanup":true,`, "", 1)
+	if _, _, _, err := parse(strings.Replace(b.render(), `"cleanup":true,`, "", 1)); err == nil {
+		t.Fatal("accepted a partial edit to the current format")
+	}
+	v02 := strings.Replace(b.render(), `"inspect":true,`, "", 1)
+	if _, _, upgraded, err := parse(v02); err != nil || upgraded != b {
+		t.Fatal("upgrade from v0.2", upgraded, err)
+	}
+	legacy := strings.Replace(v02, `"cleanup":true,`, "", 1)
 	_, _, got, err := parse(legacy)
 	if err != nil || got != b {
 		t.Fatal(got, err)

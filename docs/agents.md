@@ -13,7 +13,7 @@ Here and below, substitute the full executable path for `bront`. The following i
 
 ```sh
 set -e
-tag=v0.2.1
+tag=v0.3.0
 name=bront-$tag-darwin-arm64
 cd "$(mktemp -d)"
 gh release download "$tag" --repo hagmonk/bront -p "$name.tar.gz" -p SHA256SUMS
@@ -34,10 +34,14 @@ bront settings search_key=
 
 Each write updates the named fields together and prints the resulting settings. The last example clears the shortcut while keeping search in the palette. Quote key sequences to prevent shell redirection.
 
-- Feature booleans take `true` or `false`. Defaults are `search=true launch=true navigation=true cleanup=true reorder=false audit=false yolo=false`. Cleanup exposes a manual review action. `reorder=true` continuously moves the tab receiving Enter to the front of its session. Set `reorder_paused=true` to pause movement while retaining input tracking. The field is omitted when false. Setting `reorder` alone clears the pause. `reorder_key` toggles pause and resume. Audit only exposes the coverage check.
+- Feature booleans take `true` or `false`. Defaults are `search=true launch=true navigation=true cleanup=true inspect=true reorder=false audit=false yolo=false`. Cleanup exposes a manual review action. `reorder=true` continuously moves the tab receiving Enter to the front of its session. Set `reorder_paused=true` to pause movement while retaining input tracking. The field is omitted when false. Setting `reorder` alone clears the pause. `reorder_key` toggles pause and resume. Audit only exposes the coverage check.
 - `sort` accepts `relevance`, `lines`, `recent` or `oldest`. The last two require `reorder=true`. `order` accepts `best`, `newest` or `oldest`.
 - Shortcuts are `search_key`, `split_key`, `tab_key`, `back_key`, `forward_key` and `reorder_key`. All start empty.
 - Keep `yolo` unchanged unless explicitly requested. It bypasses supported agents' approval prompts and disables the Codex sandbox. A fork creates a persistent conversation. Never retry an ambiguous fork automatically.
+
+## Inspect a terminal
+
+Run `rex block call -s SESSION -b BLOCK process` with explicit IDs. For remote panes, add `-S HOST` after `rex`. Use `foreground` for the running program and `child` for the process Rex started. Rex withholds other arguments. The [interactive reveal action](launch.md#reveal-running-command) never returns arguments to the caller. Avoid recording secret-bearing command lines in reports.
 
 ## Preview empty sessions
 

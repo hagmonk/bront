@@ -46,3 +46,13 @@ programs = {
 ```
 
 This example opens an independent editor in the same directory. It leaves unsaved buffers in the source editor. Custom forks require a `match` predicate that identifies the source program. Bront checks it again before launching. A `command` entry remains available for a fresh start in any pane. Callbacks receive `foreground` (Rex process metadata), `cwd`, and, when known, `agent` and `id`. Keep command names fixed and validate dynamic arguments against the application's syntax.
+
+## Reveal running command
+
+Focus a terminal and choose **Bront · Reveal running command…** in the Rex palette. The title identifies the foreground program and PID. Select a script, executable or working directory to see the full path in a selectable field.
+
+Choose **Reveal arguments…** to see the command line. Arguments can contain passwords or tokens. Avoid revealing them while sharing your screen. Use your usual copy shortcut to copy a selection. **Done** and **Esc** both discard edits. Bront never runs the displayed command.
+
+Rex reports the live foreground process. At an idle prompt that means the shell. Bront checks that the same process is still in front before and after looking up arguments. The [session host](https://www.superlogical.com/rex/docs/reference/lua#where-lua-runs) runs a short-lived lookup using `ps` on macOS and Linux or PowerShell on Windows. Remote panes need no extra Bront installation for this lookup. Permissions and program changes can limit what the OS reports. The displayed line may omit original quoting, shell expansions or redirections.
+
+The action has no default shortcut. Disable **Reveal command** in Preferences or set `inspect=false`. Manual Lua setups can use `inspect = {key = "ctrl+shift+i"}` with an unused shortcut.

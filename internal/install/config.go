@@ -51,10 +51,19 @@ func parse(text string) (before, after string, b stanza, err error) {
 	if json.Unmarshal([]byte(raw), &b) != nil || b.Binary == "" {
 		return "", "", b, invalid
 	}
-	// v0.1.x had no cleanup setting. Accept only its exact generated form.
+	// Accept only exact generated forms. v0.1.x lacked cleanup and
+	// v0.1.x–v0.2.x lacked inspect.
 	rendered := b.render()
 	if begin+body+end != rendered {
-		if begin+body+end == strings.Replace(rendered, `"cleanup":false,`, "", 1) {
+		if b.Settings.Inspect {
+			return "", "", b, invalid
+		}
+		legacy := strings.Replace(rendered, `"inspect":false,`, "", 1)
+		b.Settings.Inspect = true
+		if begin+body+end == legacy {
+			return before, after, b, nil
+		}
+		if begin+body+end == strings.Replace(legacy, `"cleanup":false,`, "", 1) {
 			b.Settings.Cleanup = true
 			return before, after, b, nil
 		}
