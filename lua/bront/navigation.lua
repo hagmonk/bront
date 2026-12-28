@@ -41,6 +41,20 @@ local function show(ctx, place)
   return { session_id = place.session_id, window_id = place.window_id }
 end
 
+-- Older Rex servers register only the original name. A reverse step
+-- changes focus, so never retry a timeout or an ambiguous failure.
+local function reverse(trail, window)
+  local args = {not_window_id=window, cursor=trail.cursor}
+  local method = trail.method or "server.focus_history.reverse"
+  local result, err = rex.call(method, args)
+  if not result and not trail.method and
+     tostring(err):find('no handler for method "server.focus_history.reverse"', 1, true) then
+    trail.method = "focus_history.reverse"
+    return rex.call(trail.method, args)
+  end
+  return result, err
+end
+
 local function step(ctx, trail, direction)
   local places = trail.places
   -- A saved session may have been deleted since the last button press.
@@ -63,9 +77,7 @@ local function step(ctx, trail, direction)
   -- Rex exposes history only through a mutating reverse step. Bound work
   -- per invocation and retain the cursor even when all entries are repeats.
   for _ = 1, 256 do
-    local result, err = rex.call("server.focus_history.reverse", {
-      not_window_id = here.window_id, cursor = trail.cursor,
-    })
+    local result, err = reverse(trail, here.window_id)
     if not result then failure = err; break end
     if not result.reversed then break end
     if result.cursor == trail.cursor then
@@ -92,15 +104,38 @@ local function step(ctx, trail, direction)
   return show(ctx, found)
 end
 
+-- Only the desktop client knows which host the user visited last.
+-- Inspect the invoking client locally, before looking up any remote IDs.
+local function navigate(ctx, direction)
+  if not ctx.client_id or not rex.client.inspect then return false end
+  local client = rex.client.inspect{client_id=ctx.client_id}
+  local name = direction == 1 and "client.navigate.back" or "client.navigate.forward"
+  for _, action in ipairs(client and client.actions or {}) do
+    if action.name == name then
+      rex.client.queue(name)
+      return true
+    end
+  end
+  return false
+end
+
 return function(opts)
   local trails = {}
   local function go(ctx, direction)
-    local here = resolve("block", assert(ctx.block_id, "Select a pane first"))
-    if not here or not here.window_id then return end
     local key = ctx.client_id or "local"
     local trail = trails[key]
-    if not trail or trail.places[trail.index].window_id ~= here.window_id then
-      trail = { places = { here }, index = 1 }
+    local remote = ctx.server and ctx.server ~= ""
+    -- A native Back can land on the local host. Its matching Forward
+    -- must use the same client history, and vice versa.
+    if (remote or (trail and trail.undo == direction)) and navigate(ctx, direction) then
+      trails[key] = {undo=-direction}
+      return
+    end
+    local here = resolve("block", assert(ctx.block_id, "Select a pane first"))
+    if not here or not here.window_id then return end
+    if not trail or not trail.places or trail.server ~= ctx.server or
+       trail.places[trail.index].window_id ~= here.window_id then
+      trail = { places = { here }, index = 1, server = ctx.server }
       trails[key] = trail
     else
       -- An intra-tab split change keeps the user's forward path intact.

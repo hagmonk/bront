@@ -85,3 +85,55 @@ fail = nil
 expect("forward", d, a) -- transient errors preserve history
 history = { a }
 expect("back", d, a, "unrelated") -- independent cursor on another client
+
+-- With no desktop history, older servers expose the same cursor under
+-- the original name. A timeout might have moved focus and must not retry.
+local call, legacy, modern, problem = rex.call, 0, 0
+rex.call=function(method,args)
+  if method=="server.focus_history.reverse" then
+    modern=modern+1
+    return nil, problem or 'netapi: no handler for method "server.focus_history.reverse"'
+  end
+  if method=="focus_history.reverse" then
+    legacy=legacy+1
+    return call("server.focus_history.reverse",args)
+  end
+  return call(method,args)
+end
+history={a,c,d}
+expect("back",d,a,"legacy")
+expect("back",a,c,"legacy")
+assert(legacy==2 and modern==1)
+problem="timeout"
+ok,err=pcall(expect,"back",d,a,"unknown")
+assert(not ok and err:find("timeout") and legacy==2 and modern==2)
+
+-- The remote host has different history and could already be disconnected.
+-- Neither the transfer nor its inverse should make a call to that host.
+local client
+rex.client.inspect=function(opts)
+  assert(opts.client_id==client)
+  return {actions={{name="client.navigate.back"},{name="client.navigate.forward"}}}
+end
+local native={}
+local queue=rex.client.queue
+rex.client.queue=function(name,args)
+  if name=="session.select" then return queue(name,args) end
+  native[#native+1]=name
+end
+local function navigate(id, server, action)
+  client=id
+  actions["bront_"..action]({client_id=id,server=server,block_id="a",session_id="one"})
+  assert(native[#native]=="client.navigate."..action)
+end
+navigate("desktop","other","back")
+expect("forward",a,nil,"independent")
+navigate("desktop",nil,"forward")
+navigate("desktop","third","forward")
+navigate("desktop",nil,"back")
+assert(#native==4 and modern==2 and legacy==2)
+-- Continuing locally in the same direction restores distinct-tab navigation.
+rex.call=call
+history={d}
+expect("back",a,d,"desktop")
+assert(#native==4)

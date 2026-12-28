@@ -17,12 +17,14 @@ not install a system mouse handler or change other applications.
 
 ## Back and Forward
 
-`bront_back` and `bront_forward` walk distinct tabs across sessions on the
-current server. Changing splits in a tab preserves the forward path.
+**From a remote session**, Bront asks the desktop app to [navigate back or forward](https://www.superlogical.com/rex/docs/reference/mac-actions) through its history across hosts. If Back lands on the local machine, an immediate Forward uses that same history. The reverse trip works the same way. Rex can stop at other splits in the same tab. Its navigation actions have no option to skip them.
+
+**On the local server**, Bront walks distinct tabs across sessions. Changing splits in a tab preserves the forward path. Clients without native navigation use this same behavior within the current server.
 Navigating to another tab outside the history actions starts a new trail.
 Each client has its own trail, cleared on configuration reload or server restart.
 
-Rex exposes history via `server.focus_history.reverse`, a call that changes
+Rex exposes server history via `server.focus_history.reverse` (formerly
+`focus_history.reverse`), a call that changes
 focus. When it crosses another pane in an already visited tab, Bront restores
 the remembered panes and queues just the destination for the app. A single
 press examines up to 256 reverse steps. Another press can continue from the

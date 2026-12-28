@@ -54,6 +54,27 @@ rex server start --config "$tmp/init.lua" --state-dir "$tmp/state" >/dev/null
 created=$(rex --autostart=false new Bront --json --shell=none -- "$tmp/pi" --session "$id")
 sid=$(printf '%s' "$created" | jq -er .session_id)
 bid=$(printf '%s' "$created" | jq -er '.initial_windows[0].block_ids[0]')
+# Advertise the desktop actions on a private CLI connection. Inspect the
+# returned queue without touching a real app or routing to another host.
+rex --autostart=false do -s "$sid" -b "$bid" --fail-fast --for 15s - session="$sid" block="$bid" <<'LUA'
+local s,b=rex.args.session,rex.args.block
+assert(rex.call("session.attach",{session_id=s}))
+assert(rex.call("client.keymap",{actions={
+  {name="client.navigate.back",kind="client",title="Navigate Back"},
+  {name="client.navigate.forward",kind="client",title="Navigate Forward"},
+}}))
+local function press(action,remote,expected)
+  local args={action=action,session_id=s,block_id=b,servers={{name="elsewhere",id="test"}}}
+  if remote then args.server="elsewhere" end
+  local r=assert(rex.call("client.action",args))
+  assert(#r.client_actions==1 and r.client_actions[1].action==expected, rex.json.encode(r))
+end
+press("bront_back",true,"client.navigate.back")
+press("bront_forward",false,"client.navigate.forward")
+press("bront_forward",true,"client.navigate.forward")
+press("bront_back",false,"client.navigate.back")
+print("remote navigation passed")
+LUA
 rex --autostart=false run -s "$sid" -b "$bid" --split=below --shell=none --focus=false --wait --keep-open -- /bin/sh -c \
   'awk "BEGIN {for(i=1;i<=20000;i++) print i, \"scrollback payload for Bront test\"; print \"end marker\"}"' >/dev/null
 bront grep --session "$sid" --words --json 'Bront "end marker" "1 scrollback"' > "$tmp/results"
