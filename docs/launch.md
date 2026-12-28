@@ -29,6 +29,12 @@ In **Bront · Preferences**, **Skip permissions** starts off. Enabling it requir
 
 These options bypass permission prompts. [Codex also disables command sandboxing](https://developers.openai.com/codex/cli/reference/). Only opt in for isolated environments where the agent can safely act without confirmation. This setting applies to Bront's built-in tab and split launches. Existing processes, shells, custom programs and recovery keep their own permission settings.
 
+## Run a command
+
+Choose **Run command…** below **Shell** in either launcher. Type a single line and press **Enter**. **Esc** or an empty line cancels without opening anything.
+
+Bront opens a focused interactive shell on the session host using the source pane’s working directory when available. Rex sends the line to that new shell as [initial input](https://www.superlogical.com/rex/docs/reference/lua). Quotes, pipes, aliases and variables follow the new shell’s rules. Its environment can differ from the original pane. The shell stays open after the command finishes. Normal shell history applies, so avoid typing secrets into the command line.
+
 ## Additional programs
 
 Add entries to `programs` in the launch options. Each command is an argument list. A callback may return an argument list or `nil` to cancel. Supply the application's own fork command. A conversation fork normally shares the same working tree.

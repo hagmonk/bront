@@ -102,10 +102,10 @@ local function agent_command(agent, yolo, id)
   return argv
 end
 
-local function create(scope, tab, label, cwd, command)
+local function create(scope, tab, label, cwd, command, initial_input)
   local layout = rex.layout.block{
     flavor = terminal .. ".shell", label = label,
-    options = { cwd = cwd, command = command },
+    options = { cwd = cwd, command = command, initial_input = initial_input },
   }
   if tab then
     return assert(rex.session.new_window{
@@ -144,6 +144,7 @@ local function launch(opts, ctx, tab)
     end
   end
   offer("shell", "Shell", "Shell")
+  offer("run", "Run command…")
   for _, agent in ipairs(agents) do
     if agent ~= current then offer(agent.id, "New " .. agent.name, agent.name, agent_command(agent, opts.yolo)) end
   end
@@ -164,8 +165,18 @@ local function launch(opts, ctx, tab)
   if not selected then return end
   local choice = assert(choices[selected], "Unknown program")
   local command = choice.command
-  local child
-  if selected == "fork" or type(command) == "function" then
+  local child, initial_input
+  if selected == "run" then
+    local text = answer(rex.ui.input{
+      title = tab and "Run in a new tab" or "Run in a split pane",
+      placeholder = "Shell command", confirm = "Run",
+    })
+    if not text or not text:find("%S") then return end
+    assert(not text:find("%c"), "Enter a single command line without control characters")
+    -- Let the new interactive shell parse the line and stay open for output.
+    -- Rex applies this only to the new block, even if the user moves focus.
+    initial_input = text .. "\r"
+  elseif selected == "fork" or type(command) == "function" then
     local now = inspect(opts, scope)
     assert(source.foreground.pid and now.foreground.pid == source.foreground.pid and
            now.agent == source.agent and now.id == source.id and now.cwd == source.cwd,
@@ -182,12 +193,12 @@ local function launch(opts, ctx, tab)
       if command == nil then return end
     end
   end
-  if selected ~= "shell" then
+  if selected ~= "shell" and not initial_input then
     assert(type(command) == "table" and type(command[1]) == "string" and command[1] ~= "",
            "Provide a command as an argument list")
     for _, arg in ipairs(command) do assert(type(arg) == "string", "Invalid command argument") end
   end
-  local ok, created = pcall(create, scope, tab, choice.label, source.cwd, command)
+  local ok, created = pcall(create, scope, tab, choice.label, source.cwd, command, initial_input)
   if not ok then
     if child then error("Fork created. Resume " .. child .. " manually. " .. tostring(created), 0) end
     error(created, 0)

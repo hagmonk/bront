@@ -117,4 +117,47 @@ for action in bront_split bront_tab; do
   rex --autostart=false session inspect "$sid" --json | jq -e --arg target "$target" --arg window "$window" \
     '.active_window_id==$window and any(.windows[]; .window_id==$window and .focused_block_id==$target)' >/dev/null
 done
+# Run a real shell pipeline in both destinations. Pin a clean shell for
+# the fixture so no interactive user history or startup scripts are touched.
+cat >> "$tmp/init.lua" <<'LUA'
+rex.ui.pick = function() return "run" end
+rex.ui.input = function()
+  return [[printf '%s\n' 'alpha beta' | /usr/bin/tr a-z A-Z && printf 'path=%s\a' "$PWD"]]
+end
+local block = rex.layout.block
+rex.layout.block = function(args)
+  assert(args.options.initial_input and not args.options.command)
+  args.options.shell = "/bin/sh"
+  return block(args)
+end
+LUA
+rex --autostart=false config reload >/dev/null
+mkdir "$tmp/run here"
+dir=$(cd "$tmp/run here" && pwd -P)
+fixture=$(rex --autostart=false new Command --json --cwd "$dir" --shell=none -- /bin/cat)
+sid=$(echo "$fixture"|jq -er .session_id)
+bid=$(echo "$fixture"|jq -er '.initial_windows[0].block_ids[0]')
+for action in bront_split bront_tab; do
+  args=$(jq -nc --arg s "$sid" --arg b "$bid" --arg action "$action" '{session_id:$s,block_id:$b,action:$action}')
+  target=$(rex --autostart=false api call client.action "$args" |jq -er '.result.block_ids[0]')
+  rex --autostart=false do -s "$sid" -b "$target" --for 8s --fail-fast -e '
+    local a=rex.args
+    local function check()
+      local text=rex.block.call("com.superlogical.terminal","format",{
+        session_id=a.session,block_id=a.block,trim=true,unwrap=true
+      }).content
+      if text:find("ALPHA BETA",1,true) and text:find("path="..a.cwd,1,true) then
+        print("ran")
+        rex.stop()
+      end
+    end
+    rex.on("block_event",function(_,ev)
+      if ev.block_id==a.block and ev.name=="bell" then check() end
+    end)
+    assert(rex.call("session.attach",{session_id=a.session}))
+    check()
+  ' session="$sid" block="$target" cwd="$dir" |grep -qx ran
+  rex --autostart=false session inspect "$sid" --json | jq -e --arg b "$target" \
+    '.active_window_id as $w | any(.windows[]; .window_id==$w and .focused_block_id==$b)' >/dev/null
+done
 printf "scratch test passed\\n"

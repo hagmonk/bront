@@ -117,7 +117,7 @@ for _, tab in ipairs({false, true}) do
   for _, agent in ipairs({"codex", "claude", "pi", "hermes", "agy", "sh"}) do
     run(agent, nil, agent, id, tab)
     assert((seen.fork ~= nil) == (agent ~= "sh") and not seen.draft)
-    assert(seen.shell)
+    assert(seen.shell and seen.run == "Run command…")
     for _, name in ipairs({"codex", "claude", "pi", "hermes", "agy"}) do
       assert(seen[name == agent and "same" or name])
     end
@@ -193,6 +193,28 @@ for _, tab in ipairs({false,true}) do
 end
 assert(command(run("agy","fork","agy",id))=="agy --dangerously-skip-permissions --conversation "..child)
 assert(command(run("hermes","fork","hermes",id))=="hermes --yolo --resume "..child)
+-- A typed line belongs only to the new interactive shell, even with yolo on.
+for _,tab in ipairs({false,true}) do
+  local line = [[printf '%s' "a b" | grep 'a b' && echo "$PWD"]]
+  rex.ui.input = function(args)
+    assert(args.confirm=="Run" and args.title:find(tab and "tab" or "split"))
+    return line
+  end
+  local created = run("codex","run","codex",id,tab)
+  local options = created.layout.options
+  assert(created.kind==(tab and "tab" or "split"))
+  assert(options.initial_input==line.."\r" and not options.command and not created.layout.label)
+  local count=creations
+  for _,input in ipairs({"", "  ", false}) do
+    rex.ui.input=function() return input or nil, "cancelled" end
+    assert(not run("sh","run",nil,nil,tab))
+  end
+  for _,input in ipairs({"echo one\necho two","echo\r","a\27[A"}) do
+    rex.ui.input=function() return input end
+    assert(not pcall(run,"sh","run",nil,nil,tab))
+  end
+  assert(creations==count)
+end
 setup{binary = "bront", yolo = false}
 assert(command(run("sh","codex")) == "codex")
 assert(command(run("codex", "fork", "codex", id)) == "codex fork " .. id)

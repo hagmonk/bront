@@ -3,7 +3,7 @@
 Keep track of open terminals and agent conversations across [Rex](https://www.superlogical.com/rex) sessions. Enable just the features you use in [Bront Preferences](#make-it-yours).
 
 - **[Search all panes](docs/search.md)** by conversation title, project, command or scrollback. Preview a match and press **Enter** to return to the pane.
-- **[Launch or fork](docs/launch.md)** in a new split or tab. Branch the current Pi, Hermes, Antigravity, Claude Code or Codex conversation while keeping the original open.
+- **[Launch or fork](docs/launch.md)** in a new split or tab. Run a shell command, start an agent or branch the current Pi, Hermes, Antigravity, Claude Code or Codex conversation.
 - **[Go back and forward](docs/navigation.md#back-and-forward)** between distinct local tabs. From a remote session, use Rex’s history to return across hosts.
 - **[Reveal the running command](docs/launch.md#reveal-running-command)** in a local or remote pane. See the foreground program and working directory, then reveal its arguments on demand.
 - **[Reorder tabs](docs/navigation.md#reorder)** automatically. Press **Enter** in a pane to move its tab to the front of the session. Enable sorting separately on each Rex server.
