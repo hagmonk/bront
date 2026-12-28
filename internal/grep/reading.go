@@ -31,6 +31,9 @@ func (m *matcher) read(r Result) reading {
 			continue
 		}
 		for i := 0; i < len(src.raw.starts)-1; i++ {
+			if !m.allows(src, i) {
+				continue
+			}
 			n := 0
 			if len(m.words) == 1 {
 				l := src.raw
@@ -194,7 +197,16 @@ func (p *picker) passages(w, h int) []string {
 			}
 			raw := s.src.raw.span(n, n)
 			cells := max(1, width-ansi.StringWidth(suffix))
-			text := styledLine(raw, spans, selected, cells*min(4, max(1, h/2)), normal)
+			style := normal
+			if s.src.roles != nil {
+				switch s.src.roles[n] {
+				case request, command:
+					style = primary + bold
+				case thinking:
+					style = secondary + italic
+				}
+			}
+			text := styledLine(raw, spans, selected, cells*min(4, max(1, h/2)), style)
 			if selected >= 0 {
 				// The left clip can discard complete occurrences. Recover the
 				// first rendered ordinal from the active span that survived it.
@@ -205,7 +217,7 @@ func (p *picker) passages(w, h int) []string {
 			wrapped := strings.Split(ansi.Wrap(text, cells, ""), "\n")
 			// Each row is drawn independently. Carry styles across a soft
 			// wrap, including a match split by a narrow viewport.
-			carry := normal
+			carry := style
 			for k, v := range wrapped {
 				gutter := strings.Repeat(" ", digits+4)
 				if k == 0 {

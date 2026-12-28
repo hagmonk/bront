@@ -51,6 +51,7 @@ type indexedPane struct {
 type source struct {
 	name        string
 	raw, folded lines
+	roles       []relevance
 }
 
 type lines struct {
@@ -90,7 +91,7 @@ func prepare(name, body string, prev *source) *source {
 	if lower := strings.ToLower(body); lower != body {
 		folded = split(lower)
 	}
-	return &source{name, raw, folded}
+	return &source{name: name, raw: raw, folded: folded}
 }
 
 func (x *Index) addPane(p Pane, screen string, previous *indexedPane) {
@@ -102,12 +103,12 @@ func (x *Index) addPane(p Pane, screen string, previous *indexedPane) {
 		Pane:         p,
 		header:       prepare("header", p.Header(), previous.header),
 		metadata:     fields(p),
-		screen:       prepare("screen", screen, previous.screen),
+		screen:       prepareScreen(&p, screen, previous),
 	})
 }
 
 type Query struct {
-	Text                          string
+	Text, Scope                   string
 	Words, Regex, Sensitive, Said bool
 	Context                       int
 }
@@ -269,6 +270,9 @@ func (m *matcher) match(ctx context.Context, p *indexedPane) Result {
 			if m.ranked {
 				i = last - step
 			}
+			if !m.allows(s, i) {
+				continue
+			}
 			line := l.span(i, i)
 			matched, whole := 0, true
 			if m.pattern != nil {
@@ -295,7 +299,7 @@ func (m *matcher) match(ctx context.Context, p *indexedPane) Result {
 					r.rank = &ranking{}
 				}
 				h := excerpt{src: s, line: i, terms: matched, whole: whole}
-				h.tier = m.tier(&p.Pane, h, line)
+				h.tier = m.tier(h, line)
 				r.rank.add(h)
 				continue
 			}

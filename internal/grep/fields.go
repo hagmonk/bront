@@ -44,6 +44,9 @@ func fields(p Pane) []*source {
 // Keep the CLI's original aggregate header. The picker uses the same field
 // boundaries for searching, ranking, and navigating matching occurrences.
 func (m *matcher) sources(p *indexedPane) []*source {
+	if m.Scope != "" {
+		return []*source{p.screen}
+	}
 	if !m.ranked {
 		return []*source{p.header, p.screen, p.said, p.tools}
 	}
@@ -60,11 +63,12 @@ func (m *matcher) sources(p *indexedPane) []*source {
 	return append(out, p.screen, p.said, p.tools)
 }
 
-type relevance int
+type relevance uint8
 
 const (
 	toolOutput relevance = iota
 	toolTranscript
+	thinking
 	output
 	conversation
 	command
@@ -125,22 +129,12 @@ func toolTranscriptLine(h excerpt, line string) bool {
 	return false
 }
 
-func (m *matcher) tier(p *Pane, h excerpt, line string) relevance {
+func (m *matcher) tier(h excerpt, line string) relevance {
 	switch h.src.name {
 	case "context":
 		return toolOutput
 	case "screen":
-		if requestLine(p, h) {
-			return request
-		}
-		text := strings.TrimSpace(line)
-		if strings.HasPrefix(text, "$ ") || strings.HasPrefix(text, "% ") || strings.HasPrefix(text, "➜ ") {
-			return command
-		}
-		if toolTranscriptLine(h, line) {
-			return toolTranscript
-		}
-		return output
+		return h.src.roles[h.line]
 	case "said":
 		return conversation
 	case "program", "title", "window":

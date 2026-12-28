@@ -36,6 +36,7 @@ func Run(ctx context.Context, args []string) error {
 	var o options
 	f := flag.NewFlagSet("bront grep", flag.ContinueOnError)
 	f.BoolVar(&o.pick, "pick", false, "open the interactive picker")
+	f.Func("scope", "match all text or estimated screen roles: input, output, thinking", o.q.setScope)
 	f.StringVar(&o.sort, "sort", "relevance", "picker pane sort: relevance, lines, recent or oldest observed input")
 	f.StringVar(&o.order, "order", "best", "picker match order: best, newest or oldest")
 	f.Func("input-order", "Rex launcher input snapshot (internal)", o.parseInput)

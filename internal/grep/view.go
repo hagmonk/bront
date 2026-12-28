@@ -70,8 +70,14 @@ func (p *picker) status() string {
 
 func (p *picker) prompt(w int) (string, int) {
 	status := "  " + dim + p.status() + reset
-	if w-ansi.StringWidth(status) < 22 {
+	scope := "F2 " + p.q.scopeLabel()
+	if w-ansi.StringWidth(status)-len(scope) < 24 {
 		status = ""
+	}
+	if !p.help && w >= len(scope)+16 {
+		x := w - ansi.StringWidth(status) - len(scope)
+		p.frame.controls = append(p.frame.controls, control{x, 0, len(scope), "f2"})
+		status = "  " + secondary + "F2 " + accent + p.q.scopeLabel() + reset + status
 	}
 	label := accent + bold + "  Search  " + reset
 	if w < 14 {
@@ -100,7 +106,10 @@ func (p *picker) body(w, h int) []string {
 		if p.waiting {
 			return nil
 		}
-		return []string{"  " + bold + "No matching panes" + reset, "  Try fewer words or Ctrl+U to clear."}
+		if p.q.Scope != "" {
+			return []string{"  " + bold + "No matches in " + p.q.scopeLabel() + reset, "  F2 changes the search scope."}
+		}
+		return []string{"  " + bold + "No matching panes" + reset, "  Try fewer words or Ctrl+E then Ctrl+U to clear."}
 	}
 	if w < 104 {
 		top := h
@@ -181,7 +190,10 @@ func (p *picker) footer(w int) string {
 func (p *picker) info() []string {
 	lines := []string{
 		bold + "Search help" + reset, "",
-		key("← →  Home  End", "Edit query") + sep + key("Ctrl+U", "Clear"),
+		key("F2", "All text → Input → Output → Thinking · estimated from visible markers"),
+		key("← →  Ctrl+B/F", "Character") + sep + key("Alt+B/F", "Word") + sep + key("Ctrl+A/E", "Start / end"),
+		key("Option+Delete", "Delete word") + sep + key("Ctrl+W", "To space") + sep + key("Alt+D", "Delete next word"),
+		key("Ctrl+U/K", "Cut to start / end") + sep + key("Ctrl+Y", "Paste last cut"),
 		key("↑ ↓", "Select pane") + sep + key("Enter", "Focus live pane at its existing scroll position"),
 		key("Ctrl+N / Ctrl+P", "Next / previous occurrence in the snapshot (also F3 / Shift+F3)"),
 		key("Ctrl+O", "Context or matches only") + sep + key("Ctrl+L", "Compact or two lines per result"),

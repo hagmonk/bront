@@ -2,6 +2,7 @@
 
 ```sh
 bront grep --pick
+bront grep --scope input --words 'symbol font'
 bront grep --session project --words 'build "connection refused"'
 bront grep --json --regex 'timeout|refused'
 bront grep --case-sensitive --context 2 'HTTP 409'
@@ -20,6 +21,25 @@ The heading leads with a matching title or window name when available. **Project
 
 By default the preview opens on the strongest matching field or excerpt. Lines appear in source order with a numbered gutter. Overlapping context is merged and gaps are marked with ⋯. Consecutive identical matches share a row marked ×N. Use the match keys to reach each occurrence, including repeats and multiple matches on a single line. The active occurrence is underlined and reversed. Bront preserves the text and indentation of the captured buffer, without replaying terminal escape sequences. Rex supplies no reliable timestamps for these lines.
 
+### Find a prompt
+
+Press **F2** or click **All text** beside the pane count. Press again to cycle through the filters without changing the query.
+
+| Scope | What can match |
+| --- | --- |
+| All text | Scrollback, pane metadata and any configured conversation provider |
+| Input | Likely user requests and recognizable shell commands |
+| Output | Replies, tool results and other unclassified terminal lines |
+| Thinking | Visible status or summary lines with markers such as `○ Thought for` |
+
+![Bront filtering KiCad results to three prompts and a shell command](images/input.png)
+
+In the example, **Input** narrows six panes to four. The library sync log disappears and the symbol font pane has one matching prompt. Surrounding context stays visible. Press **Ctrl+O** for matching lines alone.
+
+These are estimates from visible scrollback. Unmarked input can end up in Output, and a program can print text that looks like a prompt. No keystrokes or hidden reasoning are collected. Headers and mixed-author provider records cannot satisfy a filtered query. All terms must occur within the selected scope, possibly on different lines. The CLI accepts `--scope all|input|output|thinking`.
+
+The preview uses bold for likely input, regular weight for output and muted italics for visible thinking summaries. The opening occurrence follows the selected order. A stronger prompt matching more query terms can supply the list excerpt even when the newest or oldest line matches only part of the query.
+
 ### Mouse and ordering
 
 Click a result to select it. Double-click it to focus the live pane. Click a highlighted occurrence to select it, or click the query to move the caret. The wheel over the list moves one pane at a time. Over the preview it scrolls the rendered text one row at a time without changing the selected match. The same regions work when stacked. Match navigation recenters the preview. Keyboard shortcuts in the footer are clickable.
@@ -36,7 +56,15 @@ grep = { key = "ctrl+b>/", sort = "relevance", order = "newest" },
 
 | Keys | Action |
 | --- | --- |
-| ← / →, Home / End | Move the query cursor |
+| ← / → or Ctrl+B / Ctrl+F | Move by one character |
+| Home / End or Ctrl+A / Ctrl+E | Move to the start or end |
+| Option+← / → or Alt+B / Alt+F | Move by word |
+| Option+Delete or Alt+Backspace | Cut the previous word |
+| Ctrl+W | Cut the previous whitespace-delimited token |
+| Alt+D | Cut the next word |
+| Ctrl+U / Ctrl+K | Cut to the start or end |
+| Ctrl+Y | Insert the last cut from this picker |
+| F2 | Cycle All text, Input, Output and Thinking |
 | ↑ / ↓ | Select a pane |
 | Ctrl+N / Ctrl+P or F3 / Shift+F3 | Next / previous occurrence in the preview |
 | Ctrl+O | Toggle context or matches only |
@@ -45,7 +73,7 @@ grep = { key = "ctrl+b>/", sort = "relevance", order = "newest" },
 | Ctrl+D | Cycle best match, newest first and oldest first |
 | PgUp / PgDn | Scroll the preview |
 | Ctrl+R | Capture panes again and reuse unchanged text |
-| Ctrl+U | Clear the query |
+| Ctrl+E then Ctrl+U | Clear the entire query |
 | Ctrl+S | Toggle tool output when a provider is configured |
 | F1 | Show keys, ranking details, query time and diagnostics |
 | Enter | Focus the live pane at its existing scroll position |

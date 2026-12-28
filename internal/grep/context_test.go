@@ -35,7 +35,7 @@ func TestRequestAndToolEvidence(t *testing.T) {
 		}
 	}
 	p.selectRow(1)
-	if got := ansi.Strip(p.excerpt(p.results[1], 85, "")); got != "please use the kicad symbol library to create a TTF" {
+	if got := ansi.Strip(p.excerpt(p.results[1], 85, "")); got != "Input  please use the kicad symbol library to create a TTF" {
 		t.Fatal(got)
 	}
 	rows := p.detail(100, 30)

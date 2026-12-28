@@ -12,11 +12,15 @@ func reason(h excerpt) string {
 	case projectName:
 		return "Project"
 	case request:
-		return "Request"
+		return "Input"
+	case thinking:
+		return "Thinking"
+	case output:
+		return "Output"
 	case toolTranscript:
 		return "Tool output"
 	case command:
-		return "Prompt"
+		return "Command"
 	default:
 		return sourceLabel(h.src)
 	}
@@ -221,7 +225,11 @@ func (p *picker) excerpt(r Result, w int, bg string) string {
 	// A strong name is already visible in the heading. Spend the second
 	// line on supporting content unless it would hide the matching field.
 	if edge, ok := p.edge(r); ok {
-		best = edge
+		// The preview still starts at the chosen chronological edge. Don't
+		// replace a multi-term request in the list with a partial log hit.
+		if best.tier != request || best.terms <= edge.terms {
+			best = edge
+		}
 	} else if best.tier >= titleFragment && best.tier != projectName {
 		if r.rank.contentLines == 0 {
 			label := reason(best) + " match"
@@ -235,7 +243,7 @@ func (p *picker) excerpt(r Result, w int, bg string) string {
 		}
 	}
 	prefix := ""
-	if best.tier >= metadata || best.tier == command {
+	if best.tier >= metadata || best.tier == command || p.q.Scope == "" && (best.tier == request || best.tier == thinking) {
 		label := reason(best)
 		if best.src.name == "cwd" {
 			label = "Directory"
@@ -284,6 +292,9 @@ func (p *picker) detail(w, h int) []string {
 		name = src.raw.text
 	}
 	position := fmt.Sprintf("Occurrence %d/%d", d.pos+1, d.count())
+	if src.roles != nil && p.q.Scope == "" && w >= 56 {
+		position = reason(excerpt{src: src, tier: src.roles[line]}) + " · " + position
+	}
 	if p.only && w >= 55 {
 		position = "Matches only · " + position
 	}

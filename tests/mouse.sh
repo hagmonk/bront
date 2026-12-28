@@ -48,7 +48,8 @@ rx do -s "$session" -b "$block" --for 10s --fail-fast -e '
   end
   local function check()
     local screen = terminal("format",{format="text",trim=true}).content
-    local expected = ({"Pane 1/2","Pane 2/2","Pane 1/2","Newest first","Oldest first"})[step]
+    local expected = ({"Pane 1/2","Pane 2/2","Pane 1/2","Newest first","Oldest first",
+      "Needles core","Needles x","Needles word","Needles y","Needles z","F2 Input"})[step]
     if not screen:find(expected,1,true) then return end
     step = step + 1
     if step == 2 then
@@ -66,6 +67,22 @@ rx do -s "$session" -b "$block" --for 10s --fail-fast -e '
     elseif step == 5 then
       send("mouse",{x=16,y=2,action="press",button="left"})
       send("mouse",{x=16,y=2,action="release",button="left"})
+    elseif step == 6 then
+      terminal("input",{parts={{text=" core"}}})
+    elseif step == 7 then
+      -- Kitty Alt+Backspace then a sentinel to reveal the cursor position.
+      terminal("input",{parts={{text="\27[127;3ux"}}})
+    elseif step == 8 then
+      terminal("input",{parts={{text="\127word"}}})
+    elseif step == 9 then
+      -- Traditional Option-Delete sends ESC DEL.
+      terminal("input",{parts={{text="\27\127y"}}})
+    elseif step == 10 then
+      assert(rex.call("client.key",{session_id=a.session,block_id=a.block,
+        key={key="backspace",action="press",mods="alt",consumed_mods="",text="",unshifted_codepoint=0,composing=false}}))
+      terminal("input",{parts={{text="z"}}})
+    elseif step == 11 then
+      terminal("input",{parts={{text="\27OQ"}}})
     else
       print("mouse test passed")
       rex.stop()

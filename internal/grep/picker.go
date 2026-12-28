@@ -30,6 +30,7 @@ type picker struct {
 	lastClick           paneClick
 	helpTop             int
 	cursor              int
+	killed              string
 	reader              reading
 	help, compact, only bool
 	watchErr            error
@@ -239,10 +240,24 @@ func (p *picker) keypress(key, text string) tea.Cmd {
 		}
 	case "tab", "shift+tab":
 		return nil
-	case "left":
+	case "left", "ctrl+b":
 		p.cursor = boundary(p.q.Text, p.cursor, -1)
-	case "right":
+	case "right", "ctrl+f":
 		p.cursor = boundary(p.q.Text, p.cursor, 1)
+	case "alt+b", "alt+left", "ctrl+left", "meta+b", "meta+left":
+		p.cursor = wordBoundary(p.q.Text, p.cursor, -1, false)
+	case "alt+f", "alt+right", "ctrl+right", "meta+f", "meta+right":
+		p.cursor = wordBoundary(p.q.Text, p.cursor, 1, false)
+	case "alt+backspace", "meta+backspace", "ctrl+backspace", "ctrl+alt+h", "ctrl+w":
+		return p.kill(wordBoundary(p.q.Text, p.cursor, -1, key == "ctrl+w"), p.cursor)
+	case "alt+d", "meta+d", "alt+delete", "meta+delete", "ctrl+delete":
+		return p.kill(p.cursor, wordBoundary(p.q.Text, p.cursor, 1, false))
+	case "ctrl+k":
+		return p.kill(p.cursor, len(p.q.Text))
+	case "ctrl+y":
+		if p.killed != "" {
+			return p.replace(p.cursor, p.cursor, p.killed)
+		}
 	case "home", "ctrl+a":
 		p.cursor = 0
 	case "end", "ctrl+e":
@@ -259,6 +274,9 @@ func (p *picker) keypress(key, text string) tea.Cmd {
 		p.scrollPreview(-max(1, p.frame.page-1))
 	case "pgdown":
 		p.scrollPreview(max(1, p.frame.page-1))
+	case "f2":
+		p.q.cycleScope()
+		return p.query()
 	case "ctrl+o":
 		p.pin = nil
 		p.only = !p.only
@@ -286,7 +304,7 @@ func (p *picker) keypress(key, text string) tea.Cmd {
 			return p.replace(p.cursor, boundary(p.q.Text, p.cursor, 1), "")
 		}
 	case "ctrl+u":
-		return p.replace(0, len(p.q.Text), "")
+		return p.kill(0, p.cursor)
 	default:
 		if text != "" {
 			return p.replace(p.cursor, p.cursor, text)

@@ -24,7 +24,7 @@ func (m *matcher) ranges(h excerpt) []interval {
 // Headers and list text use exactly the same matching and UTF-8 offsets
 // as the scrollback. Never search a string after adding ANSI styling.
 func (m *matcher) fieldRanges(raw string) []interval {
-	if m == nil || raw == "" {
+	if m == nil || raw == "" || m.Scope != "" {
 		return nil
 	}
 	text := raw
