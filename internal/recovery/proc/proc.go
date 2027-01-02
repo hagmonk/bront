@@ -171,3 +171,23 @@ func ParseLinuxProc(pid int, statRaw, cmdlineRaw, environRaw []byte, exeLink str
 		Env:   env,
 	}, nil
 }
+
+// OpenPaths returns files held open by the observed process. Descriptor
+// inspection spans multiple system calls. Reject the result on PID reuse.
+func (p Info) OpenPaths() ([]string, error) {
+	if p.PID <= 0 || p.Start.IsZero() {
+		return nil, errors.New("missing process identity")
+	}
+	paths, err := openPaths(p.PID)
+	if err != nil {
+		return nil, err
+	}
+	current, err := (System{}).Inspect(p.PID)
+	if err != nil {
+		return nil, err
+	}
+	if !current.Start.Equal(p.Start) {
+		return nil, fmt.Errorf("pid %d changed while inspecting descriptors", p.PID)
+	}
+	return paths, nil
+}

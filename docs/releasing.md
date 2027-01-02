@@ -27,7 +27,7 @@ BRONT_NOTARY_PROFILE='REPLACE_WITH_PROFILE_NAME' \
 (cd "$out" && shasum -a 256 -c SHA256SUMS)
 ```
 
-The script builds `darwin`, `linux` and `windows` for `amd64` and `arm64` with cgo off. Each archive contains the executable, matching Lua bundle, README, guides and a `BUILD.txt` with the version and Git revision. Windows uses ZIP. macOS and Linux use tar.gz.
+The script builds `darwin`, `linux` and `windows` for `amd64` and `arm64`. Both Mac targets use cgo to inspect open files through the system libproc API. Linux and Windows builds keep cgo disabled. Each archive contains the executable, matching Lua bundle, README, guides and a `BUILD.txt` with the version and Git revision. Windows uses ZIP. macOS and Linux use tar.gz.
 
 The Mac binaries get hardened runtime signatures and secure timestamps. With the profile supplied, the script sends both binaries to Apple in a single ZIP and requires an accepted response. Apple issues online tickets for standalone binaries. First launch may require network access because these tickets cannot be stapled. Without a profile the script signs only. Keep such builds for testing.
 

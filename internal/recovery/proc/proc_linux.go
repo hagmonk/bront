@@ -61,3 +61,25 @@ func (System) Inspect(pid int) (Info, error) {
 	}
 	return info, nil
 }
+
+func openPaths(pid int) ([]string, error) {
+	dir := filepath.Join("/proc", strconv.Itoa(pid), "fd")
+	fds, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, fd := range fds {
+		path, err := os.Readlink(filepath.Join(dir, fd.Name()))
+		if os.IsNotExist(err) {
+			continue // closed since ReadDir
+		}
+		if err != nil {
+			return nil, err
+		}
+		if filepath.IsAbs(path) {
+			paths = append(paths, path)
+		}
+	}
+	return paths, nil
+}
