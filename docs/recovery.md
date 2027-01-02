@@ -55,8 +55,8 @@ trusted local shells with no pending input, wrappers or external sandbox
 requirements. Rex exposes the foreground process but cannot prove the prompt
 is empty. A process can still change after the final check. Fallback runs
 the standard agent command with its resume ID, using the new shell's
-defaults. Antigravity's explicit sandbox flag is retained. Other launch
-flags, permission overrides, credentials and shell setup are never replayed.
+defaults. Antigravity's explicit sandbox flag is retained. Other launch options are omitted by default.
+Bront never stores a raw argument vector or a shell setup command.
 An unused Claude or Codex pane may reopen as a fresh agent.
 
 Rex events trigger captures. A 90-second shutdown grace period retains
@@ -76,3 +76,47 @@ restore ledger and append-only journal. Choose a private directory with
 `$XDG_STATE_HOME/bront/recovery` (or `~/.local/state/bront/recovery`) on Linux
 and `%AppData%\bront\recovery` on Windows. Use the same directory for each
 command on that server.
+
+
+## Optional Unix profiles
+
+Use the same options for capture and restore. Both options default to off.
+They apply to fallback commands only. Native records keep precedence.
+
+- `--claude-profiles` retains a two-digit `CLAUDE_ACCOUNT` for a local Claude
+  wrapper, plus simple `--model` and `--effort` names. The wrapper must be
+  available as an executable on the restored shell's PATH. Bront stops
+  parsing at the first positional argument or unrecognized option.
+- `--preserve-agy-permissions` can restore **without permission prompts**.
+  Use it only on a trusted workstation that already runs Antigravity this way.
+  It carries over an explicit leading `--dangerously-skip-permissions` from
+  the original process. A conflicting switch or sandbox prevents replay.
+
+## macOS login
+
+The optional [launch agent generator](../scripts/macos-recovery-plist.sh)
+in the source checkout uses the absolute paths returned by `command -v bront`
+and `command -v rex`. Use stable paths. Stop any previous fallback daemon
+and keep its snapshots before enabling this one. The following starts in
+preview mode. Add `--apply` to the generator only for automatic recovery.
+
+```sh
+label=com.github.hagmonk.bront.recovery
+plist="$HOME/Library/LaunchAgents/$label.plist"
+mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+scripts/macos-recovery-plist.sh > "$plist" &&
+  plutil -lint "$plist" &&
+  launchctl bootstrap "gui/$(id -u)" "$plist"
+```
+
+Inspect with `launchctl print "gui/$(id -u)/$label"` and
+`~/Library/Logs/bront-recovery.log`. For a binary upgrade at the same path,
+run `launchctl kickstart -k "gui/$(id -u)/$label"`. To change arguments on
+a Mac supporting synchronous removal, run
+`launchctl bootout --wait "gui/$(id -u)/$label"` before regenerating and
+loading the plist. To uninstall, unload the job and remove its plist.
+
+Bront never starts Rex. If a separate login job starts a headless server,
+use a single RunAtLoad job without KeepAlive. Pass every required server
+flag at that first start, including the network name for an existing
+tailnet configuration. A later start does not reconfigure a running server.

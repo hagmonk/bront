@@ -31,9 +31,13 @@ func (o Observation) Cwd() string {
 
 // Session identifies the conversation an agent holds.
 type Session struct {
-	Harness string `json:"harness"`
-	Native  bool   `json:"native,omitempty"`
-	Sandbox bool   `json:"sandbox,omitempty"`
+	Harness            string `json:"harness"`
+	Native             bool   `json:"native,omitempty"`
+	Sandbox            bool   `json:"sandbox,omitempty"`
+	ClaudeAccount      string `json:"claude_account,omitempty"`
+	ClaudeModel        string `json:"claude_model,omitempty"`
+	ClaudeEffort       string `json:"claude_effort,omitempty"`
+	AgySkipPermissions bool   `json:"agy_skip_permissions,omitempty"`
 	// ID is the conversation to resume. Empty with Fresh set means the agent
 	// had not started a conversation yet, so it restarts empty.
 	ID    string `json:"id,omitempty"`

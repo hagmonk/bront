@@ -80,6 +80,7 @@ type server interface {
 }
 
 type resolver struct {
+	profiles  profiles
 	client    server
 	inspector proc.Inspector
 	detectors []agent.Detector
@@ -136,6 +137,7 @@ func (r resolver) observe(p rexcli.Pane) (snapshot.Entry, bool, error) {
 	if p.ResumeError != "" {
 		s.Unresolved = p.ResumeError
 	}
+	r.profiles.capture(&s, info)
 	e.Agent = s
 	return e, ok, nil
 }
