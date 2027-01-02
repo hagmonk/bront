@@ -84,6 +84,7 @@ type resolver struct {
 	client    server
 	inspector proc.Inspector
 	detectors []agent.Detector
+	index     *agent.CodexIndex
 }
 
 func newResolver() (resolver, error) {
@@ -126,7 +127,7 @@ func (r resolver) observe(p rexcli.Pane) (snapshot.Entry, bool, error) {
 		return e, false, fmt.Errorf("inspect %s: %w", p.BlockID, err)
 	}
 	e.ProcStart = info.Start
-	s, ok, err := agent.Identify(r.detectors, agent.Observation{Pane: p, Proc: info})
+	s, ok, err := agent.Identify(r.detectors, agent.Observation{Pane: p, Proc: info, CodexIndex: r.index})
 	if err != nil {
 		return e, false, fmt.Errorf("identify %s: %w", p.BlockID, err)
 	}
@@ -152,9 +153,12 @@ func (r resolver) observeAll(ctx context.Context, st rexcli.State) ([]snapshot.E
 	var wg sync.WaitGroup
 	for i := range min(4, len(st.Panes)) {
 		wg.Go(func() {
+			worker := r
+			worker.index = new(agent.CodexIndex)
+			defer worker.index.Close()
 			for j := i; j < len(st.Panes) && ctx.Err() == nil; j += 4 {
 				v := &results[j]
-				v.entry, v.ok, v.err = r.observe(st.Panes[j])
+				v.entry, v.ok, v.err = worker.observe(st.Panes[j])
 			}
 		})
 	}

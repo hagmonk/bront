@@ -38,11 +38,12 @@ func openPaths(pid int) ([]string, error) {
 		return nil, err
 	}
 	var paths []string
+	// proc_pidfdinfo fills this buffer synchronously. GoString copies the path.
+	var info C.struct_vnode_fdinfowithpath
 	for _, fd := range fds {
 		if fd.proc_fdtype != C.PROX_FDTYPE_VNODE {
 			continue
 		}
-		var info C.struct_vnode_fdinfowithpath
 		const size = C.sizeof_struct_vnode_fdinfowithpath
 		n, err := C.proc_pidfdinfo(C.int(pid), C.int(fd.proc_fd), C.PROC_PIDFDVNODEPATHINFO, unsafe.Pointer(&info), size)
 		if n <= 0 {
