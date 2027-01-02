@@ -45,15 +45,15 @@ func TestNativeBeforeInspect(t *testing.T) {
 	if err != nil || !ok || !got.Agent.Native || got.Agent.ID != "chat" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if line, _, _ := plan(e, f.state, nil); line != "" {
+	if line, _, _ := (profiles{}).plan(e, f.state, nil); line != "" {
 		t.Fatal("native owner displaced")
 	}
 	p.Native = false
-	if line, _, _ := plan(got, f.state, nil); line != "" {
+	if line, _, _ := (profiles{}).plan(got, f.state, nil); line != "" {
 		t.Fatal("old native owner displaced")
 	}
 	p.ResumeError = "unavailable"
-	if line, _, _ := plan(e, f.state, nil); line != "" {
+	if line, _, _ := (profiles{}).plan(e, f.state, nil); line != "" {
 		t.Fatal("unverified native owner displaced")
 	}
 }
@@ -62,22 +62,22 @@ func TestAllowlist(t *testing.T) {
 	_, f, e := fixture(t)
 	for k, want := range map[string]string{"pi": "pi --session chat", "codex": "codex resume chat", "agy": "agy --conversation chat", "claude": "claude --resume chat", "hermes": "hermes --resume chat"} {
 		e.Agent.Harness = k
-		if line, _, _ := plan(e, f.state, nil); line != want {
+		if line, _, _ := (profiles{}).plan(e, f.state, nil); line != want {
 			t.Fatalf("got %q for %s", line, k)
 		}
 	}
 	for _, v := range []string{"chat\rwhoami", "--flag", "a b", "a&&b", "$(cmd)", "a/b", "a\x1b[3~"} {
 		e.Agent.ID = v
-		if line, _, _ := plan(e, f.state, nil); line != "" {
+		if line, _, _ := (profiles{}).plan(e, f.state, nil); line != "" {
 			t.Fatalf("accepted %q", v)
 		}
 	}
 	e.Agent.ID = "chat"
-	if line, _, _ := plan(e, f.state, map[string]bool{key(e.Agent): true}); line != "" {
+	if line, _, _ := (profiles{}).plan(e, f.state, map[string]bool{key(e.Agent): true}); line != "" {
 		t.Fatal("duplicate accepted")
 	}
 	e.PaneCwd = "/elsewhere"
-	if line, _, _ := plan(e, f.state, nil); line != "" {
+	if line, _, _ := (profiles{}).plan(e, f.state, nil); line != "" {
 		t.Fatal("wrong cwd accepted")
 	}
 }

@@ -41,6 +41,7 @@ func Run(ctx context.Context, args []string) error {
 			fmt.Println("bront recover snapshot            Save a one-time capture")
 			fmt.Println("bront recover daemon [--apply]    Watch Rex, plan or apply on restart")
 			fmt.Println("bront recover restore [--apply]   Plan or apply the previous capture")
+			fmt.Println("Unix opt-ins for capture and restore: --claude-profiles and --preserve-agy-permissions")
 			fmt.Println("Use --state-dir DIR with snapshot, daemon or restore. Only --apply sends terminal input.")
 			return nil
 		}
@@ -55,12 +56,17 @@ func Run(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("bront "+op, flag.ContinueOnError)
 	var session, block, dir string
 	var apply bool
+	var options profiles
 	switch op {
 	case "identify":
 		fs.StringVar(&session, "session", "", "full session ID")
 		fs.StringVar(&block, "block", "", "full terminal block ID")
 	case "audit", "snapshot", "daemon", "restore":
 		if op != "audit" {
+			if runtime.GOOS != "windows" {
+				fs.BoolVar(&options.claude, "claude-profiles", false, "retain numeric CLAUDE_ACCOUNT, model and effort")
+				fs.BoolVar(&options.agy, "preserve-agy-permissions", false, "retain an explicit leading agy permission bypass on trusted panes")
+			}
 			fs.StringVar(&dir, "state-dir", "", "private recovery state directory")
 		}
 		if op == "restore" || op == "daemon" {
@@ -121,6 +127,7 @@ func Run(ctx context.Context, args []string) error {
 		}
 		dir = filepath.Join(root, "bront", "recovery")
 	}
+	r.profiles = options
 	d := recovery{resolver: r, store: snapshot.Store{Dir: dir}, apply: apply}
 	if op != "restore" || apply {
 		lock, err := d.lock()
@@ -200,9 +207,9 @@ func (d recovery) capture(ctx context.Context, st rexcli.State) (time.Time, erro
 	return next, d.store.Save(snap)
 }
 
-// plan refuses to re-create a command from argv, transcript content, or
-// untrusted native reports. Only a known executable, verb and safe ID pass.
-func plan(e snapshot.Entry, st rexcli.State, duplicates map[string]bool) (line, reason string, retry bool) {
+// plan validates the executable, conversation ID and optional profile fields
+// before rendering the fallback command.
+func (opts profiles) plan(e snapshot.Entry, st rexcli.State, duplicates map[string]bool) (line, reason string, retry bool) {
 	a := e.Agent
 	if a.Native {
 		return "", "owned by Rex", false
@@ -238,12 +245,12 @@ func plan(e snapshot.Entry, st rexcli.State, duplicates map[string]bool) (line, 
 		return "", "unknown agent", false
 	}
 	if a.Fresh && a.ID == "" && (a.Harness == "claude" || a.Harness == "codex") {
-		return a.Harness, "", false
+		return opts.launch(a), "", false
 	}
 	if !safeID.MatchString(a.ID) {
 		return "", "invalid conversation ID", false
 	}
-	line = a.Harness
+	line = opts.launch(a)
 	if a.Harness == "agy" && a.Sandbox {
 		line += " --sandbox"
 	}
@@ -298,7 +305,7 @@ func (d recovery) progress(ctx context.Context, st rexcli.State, led snapshot.Le
 		if led.Settled(b) {
 			continue
 		}
-		line, reason, retry := plan(e, st, duplicates)
+		line, reason, retry := d.profiles.plan(e, st, duplicates)
 		now := time.Now()
 		if !now.Before(deadline) {
 			line, reason, retry = "", "restore deadline elapsed", false
@@ -325,7 +332,7 @@ func (d recovery) progress(ctx context.Context, st rexcli.State, led snapshot.Le
 			if check.InstanceID != st.InstanceID {
 				return next, errors.New("server changed during recovery")
 			}
-			confirm, why, _ := plan(e, check, duplicates)
+			confirm, why, _ := d.profiles.plan(e, check, duplicates)
 			before, _ := st.Pane(b)
 			after, _ := check.Pane(b)
 			if confirm != line || before.Foreground().PID != after.Foreground().PID {
