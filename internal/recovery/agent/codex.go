@@ -117,7 +117,7 @@ func (c Codex) Detect(o Observation) (Session, bool, error) {
 		}
 		return Session{}, false, err
 	}
-	threads, err := codexCandidates(db, cwd, o.Proc.Start.UnixMilli()-2000, a.thread)
+	threads, err := o.CodexIndex.candidates(db, cwd, o.Proc.Start.UnixMilli()-2000, a.thread)
 	if err != nil {
 		if a.thread != "" {
 			s.ID = a.thread
@@ -312,20 +312,44 @@ func (c Codex) stateDB(env map[string]string) (string, error) {
 	return best, nil
 }
 
-func codexCandidates(path, cwd string, sinceMS int64, argvThread string) ([]codexThread, error) {
-	dsn := "file:" + (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath() + "?mode=ro&_pragma=busy_timeout(2000)"
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
+// CodexIndex belongs to one worker for one capture. Keep at most one
+// read-only handle open per worker. Each query sees newly committed threads.
+type CodexIndex struct {
+	path string
+	db   *sql.DB
+}
+
+func (index *CodexIndex) Close() {
+	if index.db != nil {
+		index.db.Close()
+		index.db = nil
 	}
-	defer db.Close()
-	rows, err := db.Query(`
+}
+
+func (index *CodexIndex) candidates(path, cwd string, sinceMS int64, argvThread string) ([]codexThread, error) {
+	if index == nil {
+		index = new(CodexIndex)
+		defer index.Close()
+	}
+	if index.db == nil || index.path != path {
+		index.Close()
+		dsn := "file:" + (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath() + "?mode=ro&_pragma=busy_timeout(2000)"
+		db, err := sql.Open("sqlite", dsn)
+		if err != nil {
+			return nil, err
+		}
+		index.path, index.db = path, db
+	}
+	// Separate the predicates so SQLite can seek by (archived, cwd,
+	// updated_at_ms) or by primary key. Keep the seconds fallback for older
+	// rows. UNION counts an explicit resume in the directory only once.
+	const visible = `
 		SELECT id, COALESCE(name, ''), COALESCE(created_at_ms, created_at*1000), COALESCE(updated_at_ms, updated_at*1000), rollout_path
 		FROM threads
-		WHERE archived = 0
-		  AND source NOT LIKE '%"subagent"%'
-		  AND ((cwd = ? AND COALESCE(updated_at_ms, updated_at*1000) >= ?) OR id = ?)
-		ORDER BY updated_at DESC`, cwd, sinceMS, argvThread)
+		WHERE archived = 0 AND source NOT LIKE '%"subagent"%'`
+	rows, err := index.db.Query(visible+` AND cwd = ?1 AND updated_at_ms >= ?2
+		UNION `+visible+` AND cwd = ?1 AND updated_at_ms IS NULL AND updated_at*1000 >= ?2
+		UNION `+visible+` AND id = ?3`, cwd, sinceMS, argvThread)
 	if err != nil {
 		return nil, fmt.Errorf("codex threads: %w", err)
 	}

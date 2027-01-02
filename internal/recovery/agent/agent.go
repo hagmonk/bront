@@ -17,8 +17,9 @@ import (
 
 // Observation is one pane together with its foreground process.
 type Observation struct {
-	Pane rexcli.Pane
-	Proc proc.Info
+	Pane       rexcli.Pane
+	Proc       proc.Info
+	CodexIndex *CodexIndex
 }
 
 // Cwd is the foreground process's working directory as Rex reports it.

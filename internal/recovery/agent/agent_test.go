@@ -209,3 +209,42 @@ func TestNormalizeTitle(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexIndexReusesHandleOnlyWithinHome(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	codexDB(t, a, codexThread{ID: "first", UpdatedMS: 1001}, codexThread{ID: "second", UpdatedMS: 999}, codexThread{ID: "other", Name: "subagent", UpdatedMS: 5000})
+	codexDB(t, b, codexThread{ID: "isolated", UpdatedMS: 2000})
+	var idx CodexIndex
+	defer idx.Close()
+	path := func(home string) string { return filepath.Join(home, ".codex", "state_5.sqlite") }
+	check := func(home, explicit, want string) {
+		t.Helper()
+		got, err := idx.candidates(path(home), "/src", 1001, explicit)
+		if err != nil || len(got) != 1 || got[0].ID != want {
+			t.Fatalf("candidates: %+v, err %v, want %s", got, err, want)
+		}
+	}
+	check(a, "first", "first") // same thread via both paths
+	before := idx.db
+	db, err := sql.Open("sqlite", path(a))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE threads SET archived=1 WHERE id='first';
+ UPDATE threads SET updated_at_ms=NULL, updated_at=2 WHERE id='second'`); err != nil {
+		t.Fatal(err)
+	}
+	check(a, "", "second")
+	if idx.db != before {
+		t.Fatal("reopened unchanged index")
+	}
+	check(b, "", "isolated")
+	if err := before.Ping(); err == nil {
+		t.Fatal("previous index still open")
+	}
+	got, err := idx.candidates(path(a), "/elsewhere", 3000, "second")
+	if err != nil || len(got) != 1 || got[0].ID != "second" {
+		t.Fatalf("explicit resume: %+v %v", got, err)
+	}
+}
