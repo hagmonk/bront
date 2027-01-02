@@ -38,9 +38,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 export GOWORK=off COPYFILE_DISABLE=1
 unset GOOS GOARCH
-# Package only tracked documentation, never local captures or credentials.
+# Only package tracked docs and their explicit helper, never local captures or credentials.
 mkdir "$work/common"
-git archive "$revision" README.md docs | tar -xf - -C "$work/common"
+git archive "$revision" README.md docs scripts/macos-recovery-plist.sh | tar -xf - -C "$work/common"
 printf '%s\n%s\n' "$tag" "$revision" > "$work/common/BUILD.txt"
 go run -mod=readonly ./cmd/bront lua > "$work/common/bront.lua"
 
