@@ -37,7 +37,7 @@ If Rex has no report, Bront checks the local foreground process.
 | Codex | Resume ID, title, thread index and launch time. A fork needs child metadata in a plain or zstd rollout. |
 | Pi | Explicit full UUID after `--session` or `--session-id`. A fork parent is never a substitute for a missing child. |
 | Hermes | A unique active lease matching the foreground PID or its descendant. |
-| Antigravity | Open conversation presence lock via macOS lsof or Linux procfs. Windows requires an explicit `--conversation` UUID or native record. |
+| Antigravity | Open conversation presence lock via macOS libproc (requires cgo) or Linux procfs. Windows requires an explicit `--conversation` UUID or native record. |
 
 On Windows, inspection reads process start time, ancestry and arguments,
 using default storage locations. It cannot read per-process profile overrides.
