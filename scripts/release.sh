@@ -36,7 +36,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/bront-release.XXXXXXXX")
 trap 'rm -r -- "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-export CGO_ENABLED=0 GOWORK=off COPYFILE_DISABLE=1
+export GOWORK=off COPYFILE_DISABLE=1
 unset GOOS GOARCH
 # Package only tracked documentation, never local captures or credentials.
 mkdir "$work/common"
@@ -45,16 +45,18 @@ printf '%s\n%s\n' "$tag" "$revision" > "$work/common/BUILD.txt"
 go run -mod=readonly ./cmd/bront lua > "$work/common/bront.lua"
 
 for system in darwin linux windows; do
+  cgo=0
+  if [[ $system == darwin ]]; then cgo=1; fi
   for arch in amd64 arm64; do
     name=bront-$tag-$system-$arch
     printf 'Building %s\n' "$name"
     cp -R "$work/common" "$work/$name"
     binary="$work/$name/bront"
     if [[ $system == windows ]]; then binary+=.exe; fi
-    GOOS=$system GOARCH=$arch go build -mod=readonly -trimpath -buildvcs=true \
+    GOOS=$system GOARCH=$arch CGO_ENABLED=$cgo go build -mod=readonly -trimpath -buildvcs=true \
       -ldflags "-s -w -X main.version=$tag" -o "$binary" ./cmd/bront
     go version -m "$binary" > "$work/metadata"
-    for field in "vcs.revision=$revision" "GOOS=$system" "GOARCH=$arch" CGO_ENABLED=0; do
+    for field in "vcs.revision=$revision" "GOOS=$system" "GOARCH=$arch" "CGO_ENABLED=$cgo"; do
       grep -Fq "build"$'\t'"$field" "$work/metadata" || die "Missing $field in $name"
     done
     if [[ $unsigned != 1 ]]; then
